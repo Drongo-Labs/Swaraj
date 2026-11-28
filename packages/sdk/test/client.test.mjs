@@ -145,6 +145,69 @@ test("waitForReceipt times out while still PENDING", async () => {
   );
 });
 
+test("waitForReceipt timeout is a hard cap even when a poll is slow", async () => {
+  const client = mockClient(
+    (_url, init) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => resolve(Response.json({ receiptId: "receipt_slow", status: "PENDING" })),
+          500,
+        );
+        init.signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(init.signal.reason);
+        });
+      }),
+  );
+  const started = Date.now();
+  await assert.rejects(
+    () => client.waitForReceipt("receipt_slow", { timeoutMs: 100, pollIntervalMs: 10 }),
+    (error) => error instanceof SwarajTimeoutError,
+  );
+  assert.ok(Date.now() - started < 450, "timeout overshot the in-flight request");
+});
+
+test("timeoutMs applies even when a caller signal is passed", async () => {
+  const client = mockClient(
+    (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(init.signal.reason));
+      }),
+  );
+  const started = Date.now();
+  await assert.rejects(() =>
+    client.submitUnifiedAction(payment("5"), {
+      timeoutMs: 50,
+      signal: new AbortController().signal,
+    }),
+  );
+  assert.ok(Date.now() - started < 450, "per-call timeout was not applied");
+});
+
+test("non-positive timeoutMs is rejected", async () => {
+  const client = mockClient(async () => Response.json({ decision: "BLOCK" }));
+  await assert.rejects(
+    () => client.submitUnifiedAction(payment("5"), { timeoutMs: 0 }),
+    /timeoutMs must be a positive number/,
+  );
+  await assert.rejects(
+    () => client.waitForReceipt("receipt_demo", { timeoutMs: -1 }),
+    /timeoutMs must be positive/,
+  );
+});
+
+test("constructor rejects apiKey with line breaks", async () => {
+  assert.throws(
+    () =>
+      new Swaraj({
+        baseUrl: "https://swaraj.example",
+        apiKey: "tok\r\nX-Evil: 1",
+        applicationId: "app_demo",
+      }),
+    /line breaks/,
+  );
+});
+
 test("SwarajHttpError preserves status, body, and error code; mutations are not retried", async () => {
   let calls = 0;
   const client = mockClient(async () => {
