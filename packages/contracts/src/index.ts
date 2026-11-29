@@ -31,7 +31,8 @@ export const ReceiptSchema = z.object({
   receiptId: Identifier,
   status: z.enum(["PENDING", "PROVED", "NON_PROVABLE", "INVALIDATED", "DEV_UNVERIFIED"]),
   productStatus: z.enum(["allowed", "blocked", "proved", "cant_prove", "needs_approval"]).optional(),
-  claim: z.string().optional(),
+  /** Structured proof claim (e.g. { kind: "MANDATE_DECISION_V1", ... }); the gateway sends an object, not a string. */
+  claim: z.unknown().optional(),
   reason: z.string().optional(),
   reasonCode: z.string().optional(),
 }).passthrough();

@@ -235,12 +235,15 @@ cl
 The gateway API ships as `ghcr.io/drongo-labs/swaraj-api` (built from the root `Dockerfile`; pushed by `.github/workflows/docker.yml` on `main`).
 
 ```sh
-# pull and run locally (mock pipeline, no Postgres needed)
+# pull and run locally — the image starts its own embedded Postgres,
+# applies migrations, then the API (data persists in the named volume)
 docker pull ghcr.io/drongo-labs/swaraj-api:latest
 docker run -d --name swaraj-api -p 3000:3000 \
+  -v swaraj-pgdata:/var/lib/postgresql/data \
   -e SWARAJ_DEV_TOKEN=<at-least-32-chars> \
   -e SWARAJ_FORCE_MOCK=1 \
   ghcr.io/drongo-labs/swaraj-api:latest
+# Set DATABASE_URL to use an external Postgres instead of the embedded one.
 
 # or everything at once from a checkout: docker compose up -d   (postgres + api)
 ```

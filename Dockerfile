@@ -23,14 +23,21 @@ RUN pnpm --filter @swaraj/api... build
 RUN pnpm --filter @swaraj/api deploy --prod --legacy /srv/app
 
 FROM node:22-bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql \
+ && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000
 WORKDIR /srv/app
 COPY --from=builder /srv/app ./
+COPY --from=builder /app/packages/database/migrations /srv/migrations
+COPY docker-entrypoint.sh /srv/app/docker-entrypoint.sh
+RUN chmod +x /srv/app/docker-entrypoint.sh
 EXPOSE 3000
-HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=12 \
+HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=12 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-# Required env: SWARAJ_DEV_TOKEN (>=32 chars). Optional: DATABASE_URL (Postgres),
-# SWARAJ_FORCE_MOCK=1 (no-DB mock pipeline), SWARAJ_APPROVER_TOKEN, proof env.
-CMD ["node", "dist/main.js"]
+# Required env: SWARAJ_DEV_TOKEN (>=32 chars). The image starts an embedded
+# Postgres automatically; set DATABASE_URL to use an external one instead.
+# SWARAJ_FORCE_MOCK=1 runs the chain-off mock pipeline (DB-backed stores).
+ENTRYPOINT ["/srv/app/docker-entrypoint.sh"]
