@@ -42,14 +42,17 @@ jobs:
       - name: Typecheck monorepo
         run: pnpm typecheck
 
+      - name: Test SDK
+        run: pnpm --filter @swaraj/sdk test
+
       - name: Verify SDK packaging
         run: |
           pnpm dlx publint packages/sdk
           pnpm dlx @arethetypeswrong/cli --pack packages/sdk
 
+      # Provenance (OIDC trusted publishing) requires id-token: write and NO
+      # NODE_AUTH_TOKEN: with a classic token set, npm silently skips provenance.
       - name: Publish @swaraj/sdk
         run: |
           TAG="${{ github.event.inputs.publish_tag || 'latest' }}"
           pnpm --filter @swaraj/sdk publish --access public --no-git-checks --tag "$TAG"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

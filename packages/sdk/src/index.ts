@@ -88,7 +88,7 @@ export type UnifiedActionNeedsApproval = {
 export type UnifiedActionResult = UnifiedActionAllow | UnifiedActionBlock | UnifiedActionNeedsApproval;
 
 export type RequestOptions = {
-  /** Per-call timeout in ms. Overrides `defaultTimeoutMs`. Ignored when `signal` is set. */
+  /** Per-call timeout in ms. Overrides `defaultTimeoutMs`. Applies in addition to `signal`. */
   timeoutMs?: number;
   /** Abort the request. Caller owns the signal lifecycle. */
   signal?: AbortSignal;
@@ -179,6 +179,19 @@ export class SwarajTimeoutError extends Error {
   }
 }
 
+/**
+ * Combine a caller-supplied signal with a timeout signal. `AbortSignal.any` is
+ * Node 20+, so link manually to keep the `engines: >=18` promise.
+ */
+function linkSignals(primary: AbortSignal | undefined, timeout: AbortSignal): AbortSignal {
+  if (!primary) return timeout;
+  if (primary.aborted) return primary;
+  const controller = new AbortController();
+  primary.addEventListener("abort", () => controller.abort(primary.reason), { once: true });
+  timeout.addEventListener("abort", () => controller.abort(timeout.reason), { once: true });
+  return controller.signal;
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -229,7 +242,12 @@ export class Swaraj {
       throw new Error("baseUrl must not contain credentials, a query, or a fragment");
     }
     this.#baseUrl = url.href.replace(/\/+$/, "");
-    this.#apiKey = z.string().trim().min(1).parse(resolved.apiKey);
+    this.#apiKey = z
+      .string()
+      .trim()
+      .min(1)
+      .regex(/^[^\r\n]+$/, "apiKey must not contain line breaks")
+      .parse(resolved.apiKey);
     this.#applicationId = identifier.parse(resolved.applicationId);
     this.#defaultTimeoutMs = resolved.defaultTimeoutMs;
     this.#fetch = resolved.fetch ?? globalThis.fetch;
@@ -281,19 +299,33 @@ export class Swaraj {
     if (timeoutMs <= 0) throw new Error("timeoutMs must be positive");
     if (pollIntervalMs <= 0) throw new Error("pollIntervalMs must be positive");
     const started = Date.now();
+    let lastStatus: string | undefined;
     for (;;) {
-      if (options.signal?.aborted) throw options.signal.reason ?? new Error("aborted");
-      const current = await this.getReceipt(
-        receiptId,
-        options.signal ? { signal: options.signal } : {},
-      );
-      if (TERMINAL_RECEIPT.has(current.status)) return current;
       const remaining = timeoutMs - (Date.now() - started);
       if (remaining <= 0) {
         throw new SwarajTimeoutError(
-          `Timed out after ${timeoutMs}ms waiting for receipt ${receiptId} (last status: ${current.status})`,
+          `Timed out after ${timeoutMs}ms waiting for receipt ${receiptId}` +
+            (lastStatus ? ` (last status: ${lastStatus})` : ""),
         );
       }
+      // The remaining budget bounds the in-flight request too, so timeoutMs is a hard cap.
+      const pollTimeout = AbortSignal.timeout(remaining);
+      let current: Receipt;
+      try {
+        current = await this.getReceipt(receiptId, {
+          signal: linkSignals(options.signal, pollTimeout),
+        });
+      } catch (error) {
+        if (pollTimeout.aborted && !options.signal?.aborted) {
+          throw new SwarajTimeoutError(
+            `Timed out after ${timeoutMs}ms waiting for receipt ${receiptId}` +
+              (lastStatus ? ` (last status: ${lastStatus})` : ""),
+          );
+        }
+        throw error;
+      }
+      lastStatus = current.status;
+      if (TERMINAL_RECEIPT.has(current.status)) return current;
       await sleep(Math.min(pollIntervalMs, remaining), options.signal);
     }
   }
@@ -323,9 +355,12 @@ export class Swaraj {
     meta: { okStatuses?: number[] } = {},
   ): Promise<unknown> {
     const okStatuses = new Set(meta.okStatuses ?? [200]);
-    const signal =
-      options.signal ??
-      AbortSignal.timeout(options.timeoutMs ?? this.#defaultTimeoutMs);
+    const timeoutMs = options.timeoutMs ?? this.#defaultTimeoutMs;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new Error("timeoutMs must be a positive number");
+    }
+    // A caller signal does not disable the timeout; both apply.
+    const signal = linkSignals(options.signal, AbortSignal.timeout(timeoutMs));
     const response = await this.#fetch(
       `${this.#baseUrl}/v1/applications/${this.#applicationId}/${path}`,
       {

@@ -1,6 +1,6 @@
 {
   "name": "@swaraj/sdk",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "TypeScript client for the Swaraj verification service",
   "type": "module",
   "license": "MIT",
@@ -52,7 +52,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/*.test.mjs",
+    "test": "pnpm build && node --test test/*.test.mjs",
     "prepack": "pnpm build"
   },
   "dependencies": {
