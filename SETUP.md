@@ -230,3 +230,27 @@ and is independent of `KURIER_CHAIN_ID`.
 
 See [INTEGRATION_STATUS.md](./INTEGRATION_STATUS.md) for open items (auto-prove, Merkle verify, live zkVerify).
 cl
+## 11. Run the gateway as a Docker image (for SDK consumers)
+
+The gateway API ships as `ghcr.io/drongo-labs/swaraj-api` (built from the root `Dockerfile`; pushed by `.github/workflows/docker.yml` on `main`).
+
+```sh
+# pull and run locally (mock pipeline, no Postgres needed)
+docker pull ghcr.io/drongo-labs/swaraj-api:latest
+docker run -d --name swaraj-api -p 3000:3000 \
+  -e SWARAJ_DEV_TOKEN=<at-least-32-chars> \
+  -e SWARAJ_FORCE_MOCK=1 \
+  ghcr.io/drongo-labs/swaraj-api:latest
+
+# or everything at once from a checkout: docker compose up -d   (postgres + api)
+```
+
+Then point the SDK at it (loopback HTTP is allowed by the SDK):
+
+```sh
+export SWARAJ_URL=http://localhost:3000
+export SWARAJ_DEV_TOKEN=<same token as above>
+export SWARAJ_APPLICATION_ID=app_demo
+```
+
+With `DATABASE_URL` set (compose provides it), the image uses Postgres instead of the mock pipeline; drop `SWARAJ_FORCE_MOCK` and supply the live-pipeline env from `.env.example` for real Base execution.

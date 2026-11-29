@@ -1,7 +1,8 @@
-# Swaraj development database.
+# Swaraj development stack: Postgres + the gateway API image.
 #
-# Bring it up with:  pnpm db:up   (or: docker compose up -d postgres)
-# It reads POSTGRES_PASSWORD from .env — copy .env.example to .env first.
+# Bring it up with:  pnpm db:up            (or: docker compose up -d)
+# API only:          docker compose up -d api
+# It reads POSTGRES_PASSWORD / SWARAJ_DEV_TOKEN from .env — copy .env.example to .env first.
 #
 # The packages/database/schema.sql file is executed once, on first boot of a
 # fresh volume, by the postgres image's init mechanism.
@@ -9,6 +10,26 @@
 name: swaraj-dev
 
 services:
+  api:
+    # Locally: build from the Dockerfile. For a prebuilt image use
+    #   image: ghcr.io/drongo-labs/swaraj-api:latest
+    # instead of `build: .`
+    build: .
+    image: ghcr.io/drongo-labs/swaraj-api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      SWARAJ_DEV_TOKEN: ${SWARAJ_DEV_TOKEN:?SWARAJ_DEV_TOKEN is required — copy .env.example to .env}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-swaraj}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-swaraj}
+      # Set to 1 for a no-database mock pipeline (CI/offline demos).
+      SWARAJ_FORCE_MOCK: ${SWARAJ_FORCE_MOCK:-0}
+    ports:
+      - "${API_PORT:-3000}:3000"
+
   postgres:
     image: postgres:16
     restart: unless-stopped
