@@ -1,5 +1,8 @@
 # Swaraj
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![npm version](https://img.shields.io/npm/v/@swaraj/sdk.svg)](https://www.npmjs.com/package/@swaraj/sdk)
+
 **Formally checked, provable authorization for autonomous AI agents, settled on NEAR.**
 
 An AI agent that can move money needs limits it can't talk its way around.
@@ -275,3 +278,11 @@ gitignored and keys must never be committed. Full details: [SETUP.md](SETUP.md).
   [nearai-cloud-verifier](https://github.com/nearai/nearai-cloud-verifier).
 - **AI tools:** parts of the code were written with AI coding assistants,
   including Claude Code, Cursor and Mistral Vibe, and reviewed and tested by the team.
+
+## License & Governance
+
+Swaraj client libraries (`@swaraj/sdk`, `@swaraj/contracts`, `@swaraj/verify`) are open-source software licensed under the [Apache License, Version 2.0](LICENSE).
+
+The core Swaraj Gateway (`apps/api`) and proof workers are licensed under the Functional Source License ([FSL-1.1-Apache-2.0](apps/api/LICENSE)), converting to Apache 2.0 after two years.
+
+Swaraj™ and the Swaraj logo are trademarks of Drongo Labs. The software license does not grant permission to use Drongo Labs' trade names, trademarks, or service marks.

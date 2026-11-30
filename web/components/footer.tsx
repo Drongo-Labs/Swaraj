@@ -268,6 +268,28 @@ export function Footer({ onContactClick }: FooterProps = {}) {
             <p className="font-mono text-[10px] sm:text-[11px]">Autonomous Agent Formal Verification &amp; Receipts</p>
           </div>
         </div> */}
+
+        {/* Legal & Licensing Footer Notice */}
+        <div className="mt-10 sm:mt-14 pt-6 border-t border-black/10 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500 dark:text-neutral-400">
+          <p>© {new Date().getFullYear()} Drongo Labs. All rights reserved.</p>
+          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 font-mono text-[11px]">
+            <a
+              href="https://github.com/Drongo-Labs/Swaraj/blob/main/LICENSE"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[#ff4900] transition-colors"
+            >
+              License (Apache 2.0 &amp; FSL-1.1)
+            </a>
+            <span className="text-neutral-400 dark:text-neutral-600">•</span>
+            <span className="text-neutral-500 dark:text-neutral-400">
+              Swaraj™ is a trademark of Drongo Labs
+            </span>
+          </div>
+        </div>
+        <p className="text-[11px] text-neutral-400 dark:text-neutral-500 mt-2 text-center">
+          Provable authorization engine for autonomous AI agents.
+        </p>
       </div>
 
       {/* Massive Brand Wordmark Bleeding Off Bottom Edge */}
