@@ -1,6 +1,7 @@
 # Swaraj
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![License: Apache-2.0](https://img.shields.io/badge/Client%20%26%20Libs-Apache--2.0-blue.svg)](LICENSE)
+[![License: FSL-1.1-Apache-2.0](https://img.shields.io/badge/Gateway%20%26%20Proofs-FSL--1.1--Apache--2.0-orange.svg)](apps/api/LICENSE)
 [![npm version](https://img.shields.io/npm/v/@swaraj/sdk.svg)](https://www.npmjs.com/package/@swaraj/sdk)
 
 **Formally checked, provable authorization for autonomous AI agents, settled on NEAR.**
@@ -281,8 +282,9 @@ gitignored and keys must never be committed. Full details: [SETUP.md](SETUP.md).
 
 ## License & Governance
 
-Swaraj client libraries (`@swaraj/sdk`, `@swaraj/contracts`, `@swaraj/verify`) are open-source software licensed under the [Apache License, Version 2.0](LICENSE).
+Swaraj uses a split-licensing model — see the root [LICENSE](LICENSE) for the complete package-by-package map:
 
-The core Swaraj Gateway (`apps/api`) and proof workers are licensed under the Functional Source License ([FSL-1.1-Apache-2.0](apps/api/LICENSE)), converting to Apache 2.0 after two years.
+- **Apache License, Version 2.0 ([LICENSE](LICENSE)):** Client libraries (`@swaraj/sdk`, `@swaraj/contracts`, `@swaraj/verify`), core libraries (`@swaraj/rules`, `@swaraj/schemas`, `@swaraj/smt`, `@swaraj/crypto`, `@swaraj/database`, `@swaraj/evidence`, `@swaraj/capability`, `@swaraj/receipts`, `@swaraj/lean`, `@swaraj/agent`), NEAR integration & contracts (`integrations/near`, `contracts/`), demos/examples (`apps/example`, `examples/*`), and web frontends (`apps/web`, `web/`).
+- **Functional Source License ([FSL-1.1-Apache-2.0](apps/api/LICENSE)):** The Swaraj Gateway (`apps/api`), MCP Gateway (`apps/mcp`), and proof pipeline (`packages/proofs`), converting to Apache-2.0 after two years.
 
-Swaraj™ and the Swaraj logo are trademarks of Drongo Labs. The software license does not grant permission to use Drongo Labs' trade names, trademarks, or service marks.
+Swaraj™ and the Swaraj logo are trademarks of Drongo Labs. The software licenses do not grant permission to use Drongo Labs' trade names, trademarks, or service marks.

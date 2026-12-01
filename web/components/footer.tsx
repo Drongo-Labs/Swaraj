@@ -271,7 +271,7 @@ export function Footer({ onContactClick }: FooterProps = {}) {
 
         {/* Legal & Licensing Footer Notice */}
         <div className="mt-10 sm:mt-14 pt-6 border-t border-black/10 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500 dark:text-neutral-400">
-          <p>© {new Date().getFullYear()} Drongo Labs. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Drongo Labs</p>
           <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 font-mono text-[11px]">
             <a
               href="https://github.com/Drongo-Labs/Swaraj/blob/main/LICENSE"

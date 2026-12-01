@@ -5,13 +5,36 @@ This repository contains multiple components governed by distinct licenses to ma
 open developer adoption while protecting core cloud infrastructure:
 
 1. Permissive Open Source (Apache License, Version 2.0):
-   - Client SDK: packages/sdk
-   - Contracts: packages/contracts
-   - Verification Middleware: packages/verify
+   Client / public libraries:
+   - packages/sdk (@swaraj/sdk)
+   - packages/contracts (@swaraj/contracts)
+   - packages/verify (@swaraj/verify)
 
-2. Functional Source License (FSL-1.1-Apache-2.0):
-   - Gateway API Engine: apps/api
-   - Proof Host Workers: packages/proofs/host
+   Core libraries, formal verification, and integrations:
+   - packages/agent (@swaraj/agent)
+   - packages/capability (@swaraj/capability)
+   - packages/crypto (@swaraj/crypto)
+   - packages/database (@swaraj/database)
+   - packages/evidence (@swaraj/evidence)
+   - packages/lean (@swaraj/lean)
+   - packages/receipts (@swaraj/receipts)
+   - packages/rules (@swaraj/rules)
+   - packages/schemas (@swaraj/schemas)
+   - packages/smt (@swaraj/smt)
+   - integrations/near (@swaraj/near)
+   - contracts/ (NEAR Rust contracts: verifier, receipts, registry, wager)
+
+   Apps, demos, and website:
+   - apps/web (@swaraj/web)
+   - apps/example (@swaraj/example)
+   - examples/zunno (swaraj-zunno)
+   - examples/zolo (swaraj-zolo)
+   - web/ (swaraj-frontend)
+
+2. Functional Source License (FSL-1.1-Apache-2.0 — see apps/api/LICENSE):
+   - apps/api (@swaraj/api — Gateway API Engine)
+   - apps/mcp (@swaraj/mcp — MCP Gateway & Tools)
+   - packages/proofs (@swaraj/proofs — Proof Workers, Host, Engine, and SP1 Guests)
    (Source-available for audit and internal use; converts to Apache-2.0 after 2 years)
 
 Trademark Notice:
