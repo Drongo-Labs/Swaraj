@@ -171,7 +171,12 @@ test("timeoutMs applies even when a caller signal is passed", async () => {
   const client = mockClient(
     (_url, init) =>
       new Promise((_resolve, reject) => {
-        init.signal.addEventListener("abort", () => reject(init.signal.reason));
+        // Keep the event loop alive like a real in-flight socket (Node 22 AbortSignal.timeout is unref'd).
+        const timer = setTimeout(() => {}, 5_000);
+        init.signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(init.signal.reason);
+        });
       }),
   );
   const started = Date.now();
