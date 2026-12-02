@@ -1,0 +1,58 @@
+.history-page {
+  max-width: 68rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+}
+
+.history-toolbar, .history-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+}
+
+.history-page label, .history-list button {
+  display: grid;
+  gap: .3rem;
+}
+
+.history-columns {
+  display: grid;
+  grid-template-columns: minmax(11rem, 1fr) minmax(0, 2fr);
+  gap: 1.25rem;
+}
+
+.history-list {
+  list-style: none;
+  padding: 0;
+}
+
+.history-list button {
+  width: 100%;
+  margin-bottom: .4rem;
+  text-align: start;
+}
+
+.history-list button[aria-pressed="true"] {
+  border-color: #ed653d;
+}
+
+.history-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.history-detail dd {
+  margin: 0 0 .6rem;
+}
+
+.history-page :focus-visible, .history-panel :focus-visible {
+  outline: 2px solid #ed653d;
+  outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .history-columns {
+    grid-template-columns: 1fr;
+  }
+}

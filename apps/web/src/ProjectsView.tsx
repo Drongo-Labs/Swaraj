@@ -11,7 +11,7 @@ import {
   type MandateRule,
 } from "./api.js";
 
-type Props = { apiOk: boolean };
+type Props = { apiOk: boolean; canCreateProject: boolean };
 
 type RulePreset = {
   id: string;
@@ -124,7 +124,7 @@ function findAmountPred(rule: MandateRule): { index: number; pred: MandatePredic
   return { index, pred: rule.predicates[index]! };
 }
 
-export function ProjectsView({ apiOk }: Props) {
+export function ProjectsView({ apiOk, canCreateProject }: Props) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [mandate, setMandate] = useState<AgentMandateView | null>(null);
@@ -137,7 +137,8 @@ export function ProjectsView({ apiOk }: Props) {
   const [jsonMode, setJsonMode] = useState(false);
   const [jsonDraft, setJsonDraft] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  // Pretty JSON of what is on disk, and of what was last activated in this session.
+  const [canWrite, setCanWrite] = useState(false);
+  const [saveTarget, setSaveTarget] = useState<"LOCAL_FILE" | "DRAFT_STORE">("LOCAL_FILE");
   const [savedJson, setSavedJson] = useState("");
   const [activeJson, setActiveJson] = useState<string | null>(null);
 
@@ -151,21 +152,27 @@ export function ProjectsView({ apiOk }: Props) {
 
   async function loadMandate(projectSlug: string) {
     const data = await loadProjectMandate(projectSlug);
+    const definition = JSON.stringify(data.mandate, null, 2);
     setMandate(data.mandate);
-    setJsonDraft(JSON.stringify(data.mandate, null, 2));
-    setSavedJson(JSON.stringify(data.mandate, null, 2));
-    setActiveJson(null);
+    setJsonDraft(definition);
+    setSavedJson(data.saved ? definition : "");
+    setActiveJson(data.live ? definition : null);
+    setCanWrite(data.canWrite);
+    setSaveTarget(data.saveTarget);
   }
 
   useEffect(() => {
     if (!apiOk) return;
     void (async () => {
+      setBusy(true);
       try {
         setError(null);
         const next = await refreshProjects();
         if (next) await loadMandate(next);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -252,8 +259,12 @@ export function ProjectsView({ apiOk }: Props) {
       if (!body) throw new Error("No mandate to save");
       const saved = await saveProjectMandate(selected, { ...body, rules: sortRules(body.rules) });
       syncMandate(saved.mandate);
-      setSavedJson(JSON.stringify(saved.mandate, null, 2));
-      setNote("Saved to disk. Activate to enforce for agents.");
+      const definition = JSON.stringify(saved.mandate, null, 2);
+      setSavedJson(definition);
+      setActiveJson(saved.live ? definition : null);
+      if (saved.live) setNote("Live for agents.");
+      else if (saved.saveTarget === "LOCAL_FILE") setNote("Saved to disk. Activate to enforce in the gateway.");
+      else setNote("Draft saved. Activate to enforce for agents.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -282,29 +293,32 @@ export function ProjectsView({ apiOk }: Props) {
   const selectedProject = projects.find((p) => p.slug === selected) ?? null;
   const dirty = mandate !== null && jsonDraft !== savedJson;
   const live = !dirty && activeJson !== null && activeJson === savedJson;
+  const saveLabel = saveTarget === "LOCAL_FILE" ? "Save to disk" : "Save draft";
   const count = (effect: MandateRule["effect"]) => mandate?.rules.filter((r) => r.effect === effect).length ?? 0;
 
   const status = error
     ? { tone: "bad", text: error }
+    : mandate && !canWrite
+      ? { tone: "", text: live ? "Live for agents · Read-only" : "Read-only access" }
     : dirty
-      ? { tone: "", text: note ?? "Unsaved changes. Save to write them to disk." }
+      ? { tone: "", text: note ?? "Unsaved changes. Save your draft before activating." }
       : live
         ? { tone: "ok", text: note ?? "Live for agents." }
-        : { tone: note ? "ok" : "", text: note ?? "On disk. Activate to enforce these rules for agents." };
+        : { tone: note ? "ok" : "", text: note ?? "Draft saved. Activate to enforce these rules for agents." };
 
   return (
     <div className="projects-layout enter">
       <aside className="projects-rail" aria-label="Projects">
         <div className="rail-head">
           <h2 className="mono-label">Your projects</h2>
-          <button
+          {canCreateProject && <button
             type="button"
             className="btn-ghost"
             disabled={!apiOk || busy}
             onClick={() => setShowAdd((v) => !v)}
           >
             {showAdd ? "Cancel" : "+ New"}
-          </button>
+          </button>}
         </div>
 
         {!apiOk && <p className="muted small">API offline. Start the Swaraj API to manage projects.</p>}
@@ -348,7 +362,7 @@ export function ProjectsView({ apiOk }: Props) {
                 type="button"
                 className={`project-row ${selected === project.slug ? "selected" : ""}`}
                 onClick={() => void selectProject(project.slug)}
-                disabled={!apiOk}
+                disabled={!apiOk || busy}
               >
                 <span className="glyph" aria-hidden="true">
                   {project.displayName.slice(0, 1).toUpperCase()}
@@ -375,7 +389,7 @@ export function ProjectsView({ apiOk }: Props) {
               <div className="workspace-head">
                 <div>
                   <p className="mono-label" style={{ margin: 0 }}>
-                    Mandate · <b>{selectedProject.mandatePath}</b>
+                    Mandate · <b>{saveTarget === "LOCAL_FILE" ? selectedProject.mandatePath : selectedProject.applicationId}</b>
                   </p>
                   <h2>{selectedProject.displayName}</h2>
                 </div>
@@ -384,7 +398,14 @@ export function ProjectsView({ apiOk }: Props) {
                     type="button"
                     className={jsonMode ? "" : "active"}
                     disabled={!mandate || busy}
-                    onClick={() => setJsonMode(false)}
+                    onClick={() => {
+                      if (jsonMode && jsonDraft !== JSON.stringify(mandate, null, 2)) {
+                        setError("Save your JSON edits before switching to Rules.");
+                        return;
+                      }
+                      setError(null);
+                      setJsonMode(false);
+                    }}
                   >
                     Rules
                   </button>
@@ -408,7 +429,7 @@ export function ProjectsView({ apiOk }: Props) {
                     setJsonDraft(e.target.value);
                   }}
                   spellCheck={false}
-                  disabled={busy}
+                  readOnly={busy || !canWrite}
                   aria-label="Mandate JSON"
                 />
               ) : !mandate ? (
@@ -436,7 +457,7 @@ export function ProjectsView({ apiOk }: Props) {
                         type="button"
                         className="preset-chip"
                         title={preset.hint}
-                        disabled={busy}
+                        disabled={busy || !canWrite}
                         onClick={() => applyPreset(preset)}
                       >
                         <span className="plus" aria-hidden="true">
@@ -514,7 +535,7 @@ export function ProjectsView({ apiOk }: Props) {
                                         <input
                                           type="number"
                                           value={String(cardPred.pred.value ?? "")}
-                                          disabled={busy}
+                                          disabled={busy || !canWrite}
                                           onChange={(e) =>
                                             setPredicate(ruleIndex, cardPred.index, {
                                               ...cardPred.pred,
@@ -530,7 +551,7 @@ export function ProjectsView({ apiOk }: Props) {
                                         <input
                                           inputMode="numeric"
                                           value={String(amountPred.pred.value ?? "")}
-                                          disabled={busy}
+                                          disabled={busy || !canWrite}
                                           onChange={(e) =>
                                             setPredicate(ruleIndex, amountPred.index, {
                                               ...amountPred.pred,
@@ -546,7 +567,7 @@ export function ProjectsView({ apiOk }: Props) {
                                     <button
                                       type="button"
                                       className="btn-ghost danger"
-                                      disabled={busy}
+                                      disabled={busy || !canWrite}
                                       onClick={() => removeRule(ruleIndex)}
                                     >
                                       Remove rule
@@ -579,15 +600,15 @@ export function ProjectsView({ apiOk }: Props) {
                 <button
                   type="button"
                   className={`cta ${dirty ? "white" : "secondary"}`}
-                  disabled={!apiOk || busy || !mandate || !dirty}
+                  disabled={!apiOk || busy || !canWrite || !mandate || !dirty}
                   onClick={() => void onSave()}
                 >
-                  {busy ? "Working…" : dirty ? "Save to disk" : "Saved"}
+                  {busy ? "Working…" : dirty ? saveLabel : "Saved"}
                 </button>
                 <button
                   type="button"
                   className="cta"
-                  disabled={!apiOk || busy || !selected || dirty || live}
+                  disabled={!apiOk || busy || !canWrite || !mandate || dirty || live}
                   title={dirty ? "Save your changes first" : undefined}
                   onClick={() => void onActivate()}
                 >

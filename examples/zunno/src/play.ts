@@ -32,6 +32,10 @@ for (const candidate of [
   if (existsSync(candidate)) process.loadEnvFile(candidate);
 }
 
+const config = loadConfig();
+const registered = await registerZunnoMandate(config);
+const policyHash = registered?.policyHash;
+
 const requireTee = process.env.ZUNNO_REQUIRE_TEE === "1";
 let enclave: URL;
 let token = process.env.ZUNNO_AGENT_TOKEN ?? "";
@@ -81,19 +85,11 @@ if (nearAi) {
     console.error(`NEAR AI attestation failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
-const config = loadConfig();
-let policyHash: string | undefined;
-try {
-  const registered = await registerZunnoMandate(config);
-  if (registered) {
-    policyHash = registered.policyHash;
-    await table.log(`Mandate ${registered.mandateId} on live Swaraj gateway (${config.swarajApiUrl}).`, false, true);
-    console.log(`Swaraj gateway: live at ${config.swarajApiUrl} (mandate ${registered.mandateId})`);
-  } else {
-    console.log("Swaraj gateway: embedded (set ZUNNO_GATEWAY=live + SWARAJ_DEV_TOKEN for live unified-actions)");
-  }
-} catch (error) {
-  console.error(`Mandate registration failed; falling back to embedded gateway: ${error instanceof Error ? error.message : String(error)}`);
+if (registered) {
+  await table.log(`Mandate ${registered.mandateId} on live Swaraj gateway (${config.swarajApiUrl}).`, false, true);
+  console.log(`Swaraj gateway: live at ${config.swarajApiUrl} (mandate ${registered.mandateId})`);
+} else {
+  console.log("Swaraj gateway: embedded (set ZUNNO_GATEWAY=live + SWARAJ_DEV_TOKEN for live unified-actions)");
 }
 runAgent(config, table, pickMove, 300, policyHash);
 

@@ -16,7 +16,6 @@ COPY apps/example apps/example
 COPY contracts contracts
 COPY proofs proofs
 COPY spec spec
-COPY scripts scripts
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @swaraj/api... build
 # Self-contained production tree for the API and its workspace deps.
@@ -28,10 +27,12 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
-    PORT=3000
+    PORT=3000 \
+    SWARAJ_EXAMPLES_DIR=/srv/examples
 WORKDIR /srv/app
 COPY --from=builder /srv/app ./
 COPY --from=builder /app/packages/database/migrations /srv/migrations
+COPY --from=builder /app/examples /srv/examples
 COPY docker-entrypoint.sh /srv/app/docker-entrypoint.sh
 RUN chmod +x /srv/app/docker-entrypoint.sh
 EXPOSE 3000

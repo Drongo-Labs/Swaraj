@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile, access, unlink } from "node:fs/promises";
+import { mkdir, readFile, writeFile, access, unlink, rename } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -86,9 +87,19 @@ export async function loadProjectsRegistry(examplesRoot: string): Promise<Projec
   return migrated;
 }
 
+async function writeJsonAtomically(file: string, value: unknown): Promise<void> {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx" });
+    await rename(temporary, file);
+  } finally {
+    await unlink(temporary).catch(() => undefined);
+  }
+}
+
 async function saveProjectsRegistry(examplesRoot: string, registry: ProjectsRegistry): Promise<void> {
   const file = registryPath(examplesRoot);
-  await writeFile(file, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
+  await writeJsonAtomically(file, registry);
 }
 
 export async function listProjects(examplesRoot: string): Promise<ProjectRecord[]> {
@@ -124,7 +135,7 @@ export async function writeProjectMandate(
 ): Promise<void> {
   const file = absoluteMandatePath(examplesRoot, project);
   await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify(mandate, null, 2)}\n`, "utf8");
+  await writeJsonAtomically(file, mandate);
 }
 
 function starterMandate(slug: string): Record<string, unknown> {
@@ -359,6 +370,7 @@ export class GatewayUnavailableError extends Error {}
 
 function registerMandateScript(slug: string): string {
   return `import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SwarajClient } from "./swaraj/client.js";

@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
-import { APP_ID, api, type HealthView, type PolicyView } from "./api.js";
+import { APP_ID, api, getDashboardSession, type DashboardSession, type HealthView, type PolicyView } from "./api.js";
 import { AgentView } from "./AgentView.js";
 import { ProjectsView } from "./ProjectsView.js";
 import { OwnerView } from "./OwnerView.js";
@@ -14,17 +14,25 @@ function App() {
   const [apiOk, setApiOk] = useState<boolean | null>(null);
   // Owner and Agent drive the Base trading pipeline, so they appear only when the API runs it live.
   const [baseLive, setBaseLive] = useState(false);
+  const [session, setSession] = useState<DashboardSession | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
       try {
         const health = await api<HealthView>("/health");
+        const currentSession = await getDashboardSession().catch(() => null);
+        setSession(currentSession);
         setApiOk(true);
-        setBaseLive(health.live === true);
-        const next = await api<PolicyView>(`/v1/applications/${APP_ID}/policies/policy_demo`);
-        setPolicy(next);
-        setError(null);
+        if (currentSession && health.live) {
+          try {
+            const next = await api<PolicyView>(`/v1/applications/${APP_ID}/policies/policy_demo`);
+            setPolicy(next);
+            setBaseLive(true);
+          } catch {
+            setBaseLive(false);
+          }
+        }
       } catch (err) {
         setApiOk(false);
         setError(err instanceof Error ? err.message : String(err));
@@ -53,6 +61,7 @@ function App() {
           ))}
         </nav>
         <div className="topbar-meta">
+          <a href="/history.html">{session ? "History" : "Sign in"}</a>
           <p className={`pulse ${apiOk === false ? "down" : apiOk ? "up" : ""}`}>
             {apiOk === null ? "Connecting…" : apiOk ? "API live" : "API offline"}
           </p>
@@ -78,8 +87,10 @@ function App() {
 
       {error && view === "owner" && !policy && <p className="err">{error}</p>}
 
-      {view === "projects" ? (
-        <ProjectsView apiOk={apiOk === true} />
+      {view === "projects" && apiOk === true && !session ? (
+        <p>Sign in to view and publish project mandates.</p>
+      ) : view === "projects" ? (
+        <ProjectsView apiOk={apiOk === true && session !== null} canCreateProject={session?.mode === "local"} />
       ) : view === "owner" ? (
         <OwnerView
           policy={policy}

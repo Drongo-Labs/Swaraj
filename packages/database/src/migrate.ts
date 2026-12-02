@@ -21,50 +21,45 @@ export async function applyMigrations(
   handle: PoolHandle,
   dir: string = MIGRATIONS_DIR,
 ): Promise<MigrationStatus[]> {
-  // The first migration also declares this table for compose/initdb runs,
-  // but the application runner must be able to start from a completely
-  // empty database before it can ask which migrations have already run.
-  await handle.raw.query(`
-    CREATE TABLE IF NOT EXISTS applied_migrations (
-      ordinal integer PRIMARY KEY,
-      label text NOT NULL,
-      applied_at timestamptz NOT NULL DEFAULT now()
-    )
-  `);
+  const client = await handle.raw.connect();
+  try {
+    await client.query("SELECT pg_advisory_lock(1927481915)");
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS applied_migrations (
+        ordinal integer PRIMARY KEY,
+        label text NOT NULL,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
 
-  const files = (await readdir(dir))
-    .map((name) => ({ name, ordinal: parseOrdinal(name) }))
-    .filter((entry): entry is { name: string; ordinal: number } => entry.ordinal !== undefined)
-    .sort((a, b) => a.ordinal - b.ordinal);
+    const files = (await readdir(dir))
+      .map((name) => ({ name, ordinal: parseOrdinal(name) }))
+      .filter((entry): entry is { name: string; ordinal: number } => entry.ordinal !== undefined)
+      .sort((a, b) => a.ordinal - b.ordinal);
 
-  for (const entry of files) {
-    const client = await handle.raw.connect();
-    try {
-      const done = await client.query<{ ordinal: number }>(
-        "SELECT 1 FROM applied_migrations WHERE ordinal = $1",
-        [entry.ordinal],
-      );
-      if (!done.rowCount || done.rowCount === 0) {
-        const sql = await readFile(`${dir}/${entry.name}`, "utf8");
-        await client.query("BEGIN");
-        try {
-          await client.query(sql);
-          await client.query("COMMIT");
-        } catch (err) {
-          await client.query("ROLLBACK");
-          throw new Error(`migration ${entry.name} failed: ${String(err)}`);
-        }
+    for (const entry of files) {
+      const done = await client.query("SELECT 1 FROM applied_migrations WHERE ordinal = $1", [entry.ordinal]);
+      if (done.rowCount) continue;
+      const sql = await readFile(`${dir}/${entry.name}`, "utf8");
+      await client.query("BEGIN");
+      try {
+        await client.query(sql);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw new Error(`migration ${entry.name} failed`, { cause: error });
       }
+    }
+
+    // The runtime API schema has its own idempotent model.
+    await client.query(await readFile(`${dir}/runtime-schema.sql`, "utf8"));
+  } finally {
+    try {
+      await client.query("SELECT pg_advisory_unlock(1927481915)");
     } finally {
       client.release();
     }
   }
-
-  // The runtime API uses namespaced tables so it can coexist with the
-  // generic ledger above. This schema is intentionally idempotent and is
-  // not recorded as a numbered migration because it owns a separate model.
-  const runtimeSchema = await readFile(`${dir}/runtime-schema.sql`, "utf8");
-  await handle.raw.query(runtimeSchema);
 
   return listMigrations(handle);
 }

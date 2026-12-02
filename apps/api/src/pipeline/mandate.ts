@@ -21,7 +21,7 @@ import type {
 export const DEMO_AGENT = "agent:demo";
 
 const ZERO_SIGNATURE = ("0x" + "00".repeat(65)) as UnifiedAction["signature"];
-const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+const DEFAULT_VALID_UNTIL = 4102444800000;
 
 function asObject(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -97,7 +97,7 @@ export function agentMandateFromMandatePolicy(policy: Record<string, unknown>): 
   const validUntil =
     policyExpiry !== undefined && policyExpiry > 0 && policyExpiry < 4102444800 // looks like epoch seconds
       ? policyExpiry * 1000
-      : Date.now() + ONE_YEAR_MS;
+      : DEFAULT_VALID_UNTIL;
   return {
     mandateId: `mandate_policy_v${version}`,
     version: 1,
