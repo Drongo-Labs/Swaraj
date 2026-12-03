@@ -1,99 +1,116 @@
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { APP_ID, api, type HealthView, type PolicyView } from "./api.js";
 import { AgentView } from "./AgentView.js";
+import { ProjectWorkspace } from "./ProjectWorkspace.js";
 import { ProjectsView } from "./ProjectsView.js";
-import { OwnerView } from "./OwnerView.js";
 import "./style.css";
 
-type View = "projects" | "owner" | "agent";
-
 function App() {
-  const [view, setView] = useState<View>("projects");
   const [policy, setPolicy] = useState<PolicyView | null>(null);
   const [apiOk, setApiOk] = useState<boolean | null>(null);
-  // Owner and Agent drive the Base trading pipeline, so they appear only when the API runs it live.
-  const [baseLive, setBaseLive] = useState(false);
+  const [health, setHealth] = useState<HealthView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const location = useLocation();
 
   useEffect(() => {
     void (async () => {
       try {
-        const health = await api<HealthView>("/health");
+        const nextHealth = await api<HealthView>("/health");
+        setHealth(nextHealth);
         setApiOk(true);
-        setBaseLive(health.live === true);
-        const next = await api<PolicyView>(`/v1/applications/${APP_ID}/policies/policy_demo`);
-        setPolicy(next);
+        if (nextHealth.live === true) {
+          const next = await api<PolicyView>(`/v1/applications/${APP_ID}/policies/policy_demo`);
+          setPolicy(next);
+        }
         setError(null);
       } catch (err) {
         setApiOk(false);
+        setHealth(null);
         setError(err instanceof Error ? err.message : String(err));
       }
     })();
   }, []);
+
+  const baseLive = health?.live === true;
+  const onLegacy = location.pathname.startsWith("/legacy");
 
   return (
     <div className="shell">
       <div className="atmosphere" aria-hidden="true" />
       <header className="topbar">
         <div className="topbar-brand">
-          <img className="brand-logo" src="/swaraj-logo.png" alt="Swaraj" />
+          <Link to="/projects" className="brand-home">
+            <img className="brand-logo" src="/swaraj-logo.png" alt="Swaraj" />
+          </Link>
           <span className="brand-sub">Dashboard</span>
         </div>
-        <nav className="view-tabs" aria-label="App views" hidden={!baseLive}>
-          {(["projects", "owner", "agent"] as const).map((id) => (
-            <button
-              key={id}
-              type="button"
-              className={`tab ${view === id ? "active" : ""}`}
-              onClick={() => setView(id)}
-            >
-              {id[0]!.toUpperCase() + id.slice(1)}
-            </button>
-          ))}
+        <nav className="view-tabs" aria-label="App views">
+          <Link className={`tab ${location.pathname.startsWith("/projects") ? "active" : ""}`} to="/projects">
+            Projects
+          </Link>
+          {baseLive && (
+            <>
+              <Link
+                className={`tab ${location.pathname.startsWith("/legacy/agent") ? "active" : ""}`}
+                to="/legacy/agent"
+              >
+                Agent demo
+              </Link>
+              <Link
+                className={`tab ${location.pathname.startsWith("/legacy/editor") ? "active" : ""}`}
+                to="/legacy/editor"
+              >
+                Legacy editor
+              </Link>
+            </>
+          )}
         </nav>
         <div className="topbar-meta">
           <p className={`pulse ${apiOk === false ? "down" : apiOk ? "up" : ""}`}>
             {apiOk === null ? "Connecting…" : apiOk ? "API live" : "API offline"}
           </p>
+          {health && (
+            <span className={`env-pill ${baseLive ? "live" : "mock"}`}>
+              {baseLive ? "Live" : "Mock"}
+            </span>
+          )}
         </div>
       </header>
 
-      <div className="page-intro">
-        <h1>
-          {view === "projects"
-            ? "Projects & rules"
-            : view === "owner"
-              ? "Owner policy"
-              : "Agent activity"}
-        </h1>
-        <p className="lede">
-          {view === "projects"
-            ? "Pick a project, set what the agent may do, save, then activate. Same Swaraj mandate gate as production."
-            : view === "owner"
-              ? "Limits map to Lean/SMT predicates. Agent intents evaluate against the ACTIVE version only."
-              : "Propose intents and inspect allow / block decisions with rule reasons."}
-        </p>
-      </div>
-
-      {error && view === "owner" && !policy && <p className="err">{error}</p>}
-
-      {view === "projects" ? (
-        <ProjectsView apiOk={apiOk === true} />
-      ) : view === "owner" ? (
-        <OwnerView
-          policy={policy}
-          apiOk={apiOk === true}
-          onPolicySaved={(next) => {
-            setPolicy(next);
-            setError(null);
-          }}
-        />
-      ) : (
-        <AgentView policy={policy} apiOk={apiOk === true} />
+      {onLegacy && (
+        <div className="page-intro compact">
+          <h1>{location.pathname.includes("agent") ? "Agent demo" : "Legacy mandate editor"}</h1>
+          <p className="lede">
+            {location.pathname.includes("agent")
+              ? "Propose intents against the demo application. Project-scoped activity lives under Projects."
+              : "Person 1 will replace this with the shared Rules panel inside each project."}
+          </p>
+        </div>
       )}
+
+      {error && onLegacy && !policy && <p className="err">{error}</p>}
+
+      <Routes>
+        <Route path="/" element={<Navigate to="/projects" replace />} />
+        <Route
+          path="/projects/*"
+          element={<ProjectWorkspace apiOk={apiOk === true} health={health} />}
+        />
+        <Route
+          path="/legacy/agent"
+          element={<AgentView policy={policy} apiOk={apiOk === true} />}
+        />
+        <Route path="/legacy/editor" element={<ProjectsView apiOk={apiOk === true} />} />
+        <Route path="*" element={<Navigate to="/projects" replace />} />
+      </Routes>
     </div>
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <BrowserRouter>
+    <App />
+  </BrowserRouter>,
+);
