@@ -6,13 +6,16 @@ import "./style.css";
 
 function HistoryPage() {
   const [session, setSession] = useState<DashboardSession | null | undefined>(undefined);
-  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [projects, setProjects] = useState<ProjectRecord[] | null>(null);
   const [slug, setSlug] = useState(new URLSearchParams(window.location.search).get("project") ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void getDashboardSession().then(setSession).catch(() => setSession(null));
+    void getDashboardSession().then(setSession).catch((cause: unknown) => {
+      setSession(null);
+      if (!(cause instanceof ApiError && cause.status === 401)) setError("Could not connect to the dashboard.");
+    });
   }, []);
   useEffect(() => {
     if (!session) return;
@@ -48,46 +51,82 @@ function HistoryPage() {
     try {
       await endDashboardSession();
       setSession(null);
-      setProjects([]);
+      setProjects(null);
     } catch {
       setError("Could not sign out.");
     }
   }
 
-  const project = projects.find((item) => item.slug === slug);
+  const project = projects?.find((item) => item.slug === slug);
   return (
-    <main className="history-page">
-      <h1>Swaraj mandate history</h1>
-      {error && <p role="alert">{error}</p>}
-      {session === undefined && <p role="status">Checking session…</p>}
-      {session === null && (
-        <form className="history-toolbar" onSubmit={(event) => void signIn(event)}>
-          <label>Account ID <input name="actorId" autoComplete="username" required /></label>
-          <label>Dashboard credential <input name="credential" type="password" autoComplete="current-password" required /></label>
-          <button disabled={busy} type="submit">{busy ? "Signing in…" : "Sign in"}</button>
-        </form>
-      )}
-      {session && (
-        <>
-          <div className="history-toolbar">
-            <label>Project
-              <select value={slug} onChange={(event) => {
-                setSlug(event.target.value);
-                const url = new URL(window.location.href);
-                url.searchParams.set("project", event.target.value);
-                url.searchParams.delete("hash");
-                window.history.replaceState(null, "", url);
-              }}>
-                {projects.map((item) => <option key={item.slug} value={item.slug}>{item.displayName}</option>)}
-              </select>
+    <div className="shell">
+      <div className="atmosphere" aria-hidden="true" />
+      <header className="topbar history-topbar">
+        <a className="topbar-brand history-brand" href="/">
+          <img className="brand-logo" src="/swaraj-logo.png" alt="Swaraj" />
+          <span className="brand-sub">Dashboard</span>
+        </a>
+        <div className="topbar-meta">
+          <a className="btn-ghost" href={project ? `/?project=${encodeURIComponent(project.slug)}` : "/"}>Open dashboard</a>
+          {session?.mode === "shared" && <button className="btn-ghost" type="button" onClick={() => void signOut()}>Sign out</button>}
+        </div>
+      </header>
+
+      <main>
+        <div className="page-intro">
+          <h1>{session === null ? "Sign in to Swaraj" : "Mandate history"}</h1>
+          <p className="lede">{session === null ? "Use your dashboard credentials to manage project mandates." : "Review published mandates and restore a previous revision."}</p>
+        </div>
+
+        {session === undefined && <p className="panel muted" role="status">Checking session…</p>}
+        {session === null && (
+          <form className="panel history-sign-in intent-form" onSubmit={(event) => void signIn(event)}>
+            {error && <p className="err" role="alert">{error}</p>}
+            <label className="field">
+              <span>Account ID</span>
+              <input name="actorId" autoComplete="username" required />
             </label>
-            <a href="/">Open dashboard</a>
-            {session.mode === "shared" && <button type="button" onClick={() => void signOut()}>Sign out</button>}
+            <label className="field">
+              <span>Dashboard credential</span>
+              <input name="credential" type="password" autoComplete="current-password" required />
+            </label>
+            <button className="cta" disabled={busy} type="submit">{busy ? "Signing in…" : "Sign in"}</button>
+          </form>
+        )}
+        {session && (
+          <div className="projects-layout history-layout">
+            <aside className="projects-rail" aria-label="Projects">
+              <div className="rail-head"><h2 className="mono-label">Your projects</h2></div>
+              {!projects && !error && <p className="muted" role="status">Loading projects…</p>}
+              {projects?.length === 0 && <p className="muted">No projects available.</p>}
+              <ul className="project-list">
+                {projects?.map((item) => (
+                  <li key={item.slug}>
+                    <button className={`project-row${item.slug === slug ? " selected" : ""}`}
+                      type="button" aria-pressed={item.slug === slug} onClick={() => {
+                        if (item.slug === slug) return;
+                        const url = new URL(window.location.href);
+                        url.searchParams.set("project", item.slug);
+                        url.searchParams.delete("hash");
+                        window.history.replaceState(null, "", url);
+                        setSlug(item.slug);
+                      }}>
+                      <span className="glyph" aria-hidden="true">{item.displayName.charAt(0).toUpperCase()}</span>
+                      <strong>{item.displayName}</strong>
+                      <span className="mono">{item.slug}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+            <div className="history-content">
+              {error && <p className="panel err" role="alert">{error}</p>}
+              {project && <HistoryPanel project={project} />}
+            </div>
           </div>
-          {project && <HistoryPanel project={project} />}
-        </>
-      )}
-    </main>
+        )}
+      </main>
+    </div>
   );
 }
 

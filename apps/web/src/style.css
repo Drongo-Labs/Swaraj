@@ -257,6 +257,7 @@ button.cta {
   font-size: 0.9rem;
   font-weight: 700;
   cursor: pointer;
+  text-decoration: none;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
 }
@@ -298,6 +299,7 @@ button.cta {
   font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
+  text-decoration: none;
   transition: border-color 120ms ease, color 120ms ease;
 }
 
@@ -774,6 +776,13 @@ button.cta {
   font-weight: 700;
 }
 
+.workspace-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
 /* home: the orange "Lean-proven core" callout */
 .gate-note {
   display: flex;
@@ -1095,7 +1104,25 @@ button.cta {
   border-radius: var(--radius-sm);
 }
 
-/* —— Action dock: Edit → Save → Activate —— */
+/* —— Draft publishing —— */
+.publish-review {
+  margin: 0 1rem 1rem;
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
+}
+
+.publish-warnings {
+  margin: 0.75rem 0;
+  padding-left: 1.25rem;
+  color: var(--warn);
+  font-size: 0.85rem;
+}
+
+.publish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
 .sticky-actions {
   position: sticky;
   bottom: 0;
@@ -1108,43 +1135,6 @@ button.cta {
   backdrop-filter: blur(12px);
   border-top: 1px solid #27282d;
   border-radius: 0 0 var(--radius) var(--radius);
-}
-
-.flow-steps {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-/* home: the orange "STEP 01" pill */
-.step {
-  padding: 0.25rem 0.65rem;
-  border-radius: 999px;
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  border: 1px solid var(--line);
-  color: var(--muted-2);
-  white-space: nowrap;
-}
-
-.step.on {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
-}
-
-.step.done {
-  border-color: rgba(16, 185, 129, 0.3);
-  color: var(--allow);
-}
-
-.step-sep {
-  width: 0.9rem;
-  height: 1px;
-  background: var(--line);
 }
 
 .dock-status {
@@ -1258,10 +1248,6 @@ button.cta {
 
   .sticky-actions {
     padding: 0.8rem 1rem;
-  }
-
-  .flow-steps {
-    display: none;
   }
 
   .dock-buttons {

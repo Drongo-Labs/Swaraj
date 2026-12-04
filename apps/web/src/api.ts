@@ -228,24 +228,6 @@ export type AgentMandateView = {
 };
 
 export type ProjectsListView = { projects: ProjectRecord[] };
-export type ProjectMandateView = {
-  project: ProjectRecord;
-  mandate: AgentMandateView;
-  saved: boolean;
-  live: boolean;
-  canWrite: boolean;
-  saveTarget: MandateWorkspace["saveTarget"];
-  issues?: unknown[];
-};
-export type ProjectActivateView = {
-  project: ProjectRecord;
-  mandateId: string;
-  version: number;
-  policyHash: string;
-  ruleCount: number;
-  issues?: unknown[];
-};
-
 export const listProjects = () => api<ProjectsListView>("/v1/projects");
 
 export const createProject = (body: { displayName: string; slug?: string; applicationId?: string }) =>
@@ -262,7 +244,7 @@ export type MandateWorkspace = {
   saveTarget: "LOCAL_FILE" | "DRAFT_STORE";
   canWrite: boolean;
   draftMatchesActive: boolean;
-  issues?: unknown[];
+  issues?: { code: string; message: string; ruleId?: string }[];
 };
 
 export type MandateRevision = {
@@ -308,53 +290,3 @@ export const restoreMandateRevision = (slug: string, hash: string, expectedActiv
   api<MandateWorkspace>(mandatePath(slug) + `/revisions/${encodeURIComponent(hash)}/restore`, {
     method: "POST", body: JSON.stringify({ expectedActiveHash }),
   });
-
-// Adapters for the current Projects view until the Rules panel uses the workspace contract directly.
-const loadedProjects = new Map<string, ProjectRecord>();
-const loadedWorkspaces = new Map<string, MandateWorkspace>();
-
-export async function loadProjectMandate(slug: string): Promise<ProjectMandateView> {
-  const [list, workspace] = await Promise.all([listProjects(), loadMandateWorkspace(slug)]);
-  const project = list.projects.find((item) => item.slug === slug);
-  if (!project) throw new Error("No project loaded");
-  const definition: AgentMandateView = workspace.draft?.mandate ?? workspace.active?.mandate ?? {
-    mandateId: slug,
-    version: 1,
-    agent: "*",
-    defaultEffect: "DENY",
-    validFrom: 0,
-    validUntil: Date.now() + 365 * 24 * 60 * 60 * 1000,
-    rules: [],
-  };
-  loadedProjects.set(slug, project);
-  loadedWorkspaces.set(slug, workspace);
-  return {
-    project, mandate: definition, saved: !!workspace.draft, live: workspace.draftMatchesActive,
-    canWrite: workspace.canWrite, saveTarget: workspace.saveTarget,
-  };
-}
-
-export async function saveProjectMandate(slug: string, mandate: AgentMandateView): Promise<ProjectMandateView> {
-  const project = loadedProjects.get(slug);
-  const previous = loadedWorkspaces.get(slug);
-  if (!project || !previous) throw new Error("Reload the mandate before saving");
-  const workspace = await saveMandateDraft(slug, mandate, previous.draft?.revision ?? null);
-  loadedWorkspaces.set(slug, { ...workspace, active: previous.active });
-  return {
-    project, mandate: workspace.draft!.mandate, saved: true, live: workspace.draftMatchesActive,
-    canWrite: workspace.canWrite, saveTarget: workspace.saveTarget, issues: workspace.issues ?? [],
-  };
-}
-
-export async function activateProjectMandate(slug: string): Promise<ProjectActivateView> {
-  const project = loadedProjects.get(slug);
-  const previous = loadedWorkspaces.get(slug);
-  if (!project || !previous?.draft) throw new Error("Save the draft before publishing");
-  const workspace = await publishMandateDraft(slug, previous.draft.revision, previous.active?.policyHash ?? null);
-  loadedWorkspaces.set(slug, workspace);
-  const active = workspace.active!;
-  return {
-    project, mandateId: active.mandate.mandateId, version: active.version,
-    policyHash: active.policyHash, ruleCount: active.mandate.rules.length,
-  };
-}

@@ -60,9 +60,11 @@ export function registerMandateRoutes(app: FastifyInstance, options: {
   async function workspace(tx: Transaction, project: ProjectRecord, actorId: string) {
     const draft = await draftOf(tx, project);
     const active = await activeMandate(tx);
+    const parsed = draft && AgentMandateSchema.safeParse(draft.mandate);
     return {
       draft,
       active,
+      issues: parsed?.success ? lintMandate(parsed.data) : [],
       canWrite: access.canAccess(actorId, project.applicationId, "owner"),
       draftMatchesActive: !!draft && active?.source === "REGISTERED" &&
         mandateHash({ ...draft.mandate, version: active.version }) === active.policyHash,
@@ -110,7 +112,7 @@ export function registerMandateRoutes(app: FastifyInstance, options: {
     } else {
       await tx.save(newDraft(mandate.definition));
     }
-    return { ...await workspace(tx, project, actorId), issues: mandate.issues };
+    return workspace(tx, project, actorId);
   });
   route("POST", "/publish", async ({ tx, project, actorId, body }, reply) => {
     const parsed = Publish.safeParse(body);

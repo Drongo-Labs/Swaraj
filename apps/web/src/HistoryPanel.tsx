@@ -6,6 +6,7 @@ import {
 import "./history.css";
 
 type Project = Pick<ProjectRecord, "slug" | "applicationId" | "displayName">;
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function describeChanges(before: AgentMandateView, after: AgentMandateView) {
   const prior = new Map(before.rules.map((rule) => [rule.ruleId, rule]));
@@ -46,24 +47,26 @@ function ProjectHistory({ project, initialHash }: { project: Project; initialHas
     const controller = new AbortController();
     setPage(null);
     setSelected(null);
-    void loadMandateHistory(project.slug, undefined, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setPage(result);
-        if (!initialHash) setSelected(result.items[0] ?? null);
-      })
-      .catch(() => {
+    void (async () => {
+      try {
+        const result = await loadMandateHistory(project.slug, undefined, controller.signal);
+        let revision = result.items[0] ?? null;
+        if (initialHash) {
+          try {
+            revision = result.items.find((item) => item.policyHash === initialHash)
+              ?? await loadMandateRevision(project.slug, initialHash, controller.signal);
+          } catch {
+            if (!controller.signal.aborted) setError("The requested revision could not be loaded.");
+          }
+        }
+        if (!controller.signal.aborted) {
+          setPage(result);
+          setSelected(revision);
+        }
+      } catch {
         if (!controller.signal.aborted) setError("Could not load revision history.");
-      });
-    if (initialHash) {
-      void loadMandateRevision(project.slug, initialHash, controller.signal)
-        .then((revision) => {
-          if (!controller.signal.aborted) setSelected(revision);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setError("The requested revision could not be loaded.");
-        });
-    }
+      }
+    })();
     return () => controller.abort();
   }, [project.slug, initialHash, refresh]);
 
@@ -110,54 +113,87 @@ function ProjectHistory({ project, initialHash }: { project: Project; initialHas
 
   const changes = selected && page?.active ? describeChanges(page.active.mandate, selected.mandate) : [];
   const isActive = selected?.policyHash === page?.active?.policyHash;
+  const selectedExpired = !!selected && selected.mandate.validUntil <= Date.now();
   return (
-    <section className="history-panel" aria-label={`${project.displayName} revision history`}>
-      <h2>Revision history</h2>
-      {error && <p role="alert">{error} <button onClick={() => { setError(null); setRefresh((n) => n + 1); }}>Reload</button></p>}
-      {note && <p role="status">{note}</p>}
-      {!page && !error && <p role="status">Loading history…</p>}
-      {page?.items.length === 0 && <p>No published revisions yet.</p>}
-      <div className="history-columns">
-        {page && page.items.length > 0 && (
-          <div>
+    <section className="panel history-panel" aria-label={`${project.displayName} revision history`}>
+      <div className="workspace-head">
+        <div>
+          <p className="mono-label history-project-label">Revision history</p>
+          <h2>{project.displayName}</h2>
+        </div>
+        {page?.active?.source === "REGISTERED" && (
+          <p className="history-active"><span aria-hidden="true" />Active revision {page.active.version}</p>
+        )}
+      </div>
+      {error && (
+        <div className="history-notice err" role="alert">
+          <span>{error}</span>
+          <button className="btn-ghost" type="button" onClick={() => { setError(null); setRefresh((n) => n + 1); }}>Reload</button>
+        </div>
+      )}
+      {note && <p className="ok-note" role="status">{note}</p>}
+      {!page && !error && <p className="history-empty muted" role="status">Loading history…</p>}
+      {page?.items.length === 0 && (
+        <div className="history-empty">
+          <h3>No published revisions yet</h3>
+          <p className="muted">Publish a mandate from the project’s rules page to start its revision history.</p>
+          {page.canRestore && <a className="cta" href={`/?project=${encodeURIComponent(project.slug)}`}>Open project rules</a>}
+        </div>
+      )}
+      {(!!page?.items.length || selected) && <div className="history-columns">
+        {!!page?.items.length && (
+          <div className="history-versions">
+            <h3 className="mono-label">Published revisions</h3>
             <ul className="history-list">
               {page.items.map((revision) => (
                 <li key={revision.policyHash}>
-                  <button type="button" aria-pressed={selected?.policyHash === revision.policyHash} disabled={busy}
+                  <button className="history-revision" type="button" aria-pressed={selected?.policyHash === revision.policyHash} disabled={busy}
                     onClick={() => { setSelected(revision); setConfirm(false); }}>
-                    Revision {revision.version}{revision.policyHash === page.active?.policyHash ? " · Active" : ""}
-                    <small>{new Date(revision.publishedAt).toLocaleString()}</small>
+                    <strong>Revision {revision.version}</strong>
+                    <time dateTime={revision.publishedAt}>{dateFormat.format(new Date(revision.publishedAt))}</time>
                   </button>
                 </li>
               ))}
             </ul>
-            {page.nextBeforeVersion !== null && <button type="button" disabled={busy} onClick={() => void more(page.nextBeforeVersion!)}>Load older revisions</button>}
+            {page.nextBeforeVersion !== null && <button className="btn-ghost" type="button" disabled={busy} onClick={() => void more(page.nextBeforeVersion!)}>Load older revisions</button>}
           </div>
         )}
         {selected && (
           <div className="history-detail">
             <h3>Revision {selected.version}</h3>
             <dl>
-              <dt>Published by</dt><dd>{selected.publishedBy ?? "Unavailable for this revision"}</dd>
-              <dt>Published at</dt><dd>{new Date(selected.publishedAt).toLocaleString()}</dd>
-              <dt>Policy hash</dt><dd><code>{selected.policyHash}</code></dd>
+              <div><dt className="label">Published by</dt><dd>{selected.publishedBy ?? "Unavailable for this revision"}</dd></div>
+              <div><dt className="label">Published at</dt><dd><time dateTime={selected.publishedAt}>{dateFormat.format(new Date(selected.publishedAt))}</time></dd></div>
+              <div><dt className="label">Agent</dt><dd>{selected.mandate.agent}</dd></div>
+              <div><dt className="label">Expires</dt><dd>{dateFormat.format(new Date(selected.mandate.validUntil))}</dd></div>
+              <div className="history-hash"><dt className="label">Policy hash</dt><dd><code>{selected.policyHash}</code></dd></div>
             </dl>
+            <details className="history-definition" key={selected.policyHash}>
+              <summary>View exact mandate JSON</summary>
+              <pre>{JSON.stringify(selected.mandate, null, 2)}</pre>
+            </details>
             {page?.active && !isActive && (
               <>
                 <h4>Changes from the active mandate</h4>
-                {changes.length ? <ul>{changes.map((change) => <li key={change}>{change}</li>)}</ul> : <p>Same rules and scope.</p>}
+                {changes.length ? <ul className="history-changes">{changes.map((change) => <li key={change}>{change}</li>)}</ul> : <p className="muted">Same rules and scope.</p>}
                 {page.canRestore && (!confirm
-                  ? <button type="button" disabled={busy} onClick={() => setConfirm(true)}>Review restore</button>
+                  ? <button className="cta secondary" type="button" disabled={busy} onClick={() => setConfirm(true)}>Review restore</button>
                   : <div className="history-confirm">
-                      <p>Restoring publishes a new revision. Pending approvals against the current revision may become stale.</p>
-                      <button type="button" disabled={busy} onClick={() => void restore()}>{busy ? "Restoring…" : "Publish restored revision"}</button>
-                      <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
+                      <p className="gate-note">
+                        {selectedExpired
+                          ? "This mandate has expired. Restoring it will activate a revision that blocks actions."
+                          : "Restoring publishes a new revision. Pending approvals against the current revision may become stale."}
+                      </p>
+                      <div className="history-notice">
+                        <button className="cta" type="button" disabled={busy} onClick={() => void restore()}>{busy ? "Restoring…" : "Publish restored revision"}</button>
+                        <button className="btn-ghost" type="button" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
+                      </div>
                     </div>)}
               </>
             )}
           </div>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

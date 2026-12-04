@@ -16,8 +16,8 @@ Shared drafts live in Postgres. To seed a project from a local mandate file, ope
 
 ## Revision behavior
 
-The workspace endpoint reports the saved draft separately from the active gateway revision. Save sends the expected draft revision. Publish sends the reviewed draft revision and the expected active hash. A stale request returns HTTP 409. Reload before retrying and review any intervening changes.
+The workspace endpoint reports the saved draft separately from the active gateway revision. Save sends the expected draft revision. Publish sends the reviewed draft revision and the expected active hash. The editor shows mandate warnings and asks for confirmation before publishing. A stale save or publish returns HTTP 409. Use **Reload latest** to review the current draft. The editor asks before discarding unsaved changes.
 
-History includes the version, canonical hash, publication time, and actor. Older revisions registered before actor tracking may lack an actor. Restore publishes a new version and preserves the existing draft. Pending approvals tied to the previous active mandate can become stale.
+History includes the version, canonical hash, publication time, actor, expiry, and exact mandate JSON. Older revisions registered before actor tracking may lack an actor. Restore publishes a new version and preserves the existing draft. Pending approvals tied to the previous active mandate can become stale.
 
 The optional Base trading views require read access to the configured Base application. The project mandate editor and history page use each project's own access settings.

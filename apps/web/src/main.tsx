@@ -61,7 +61,7 @@ function App() {
           ))}
         </nav>
         <div className="topbar-meta">
-          <a href="/history.html">{session ? "History" : "Sign in"}</a>
+          <a className="btn-ghost" href="/history.html">{session ? "History" : "Sign in"}</a>
           <p className={`pulse ${apiOk === false ? "down" : apiOk ? "up" : ""}`}>
             {apiOk === null ? "Connecting…" : apiOk ? "API live" : "API offline"}
           </p>
@@ -78,7 +78,7 @@ function App() {
         </h1>
         <p className="lede">
           {view === "projects"
-            ? "Pick a project, set what the agent may do, save, then activate. Same Swaraj mandate gate as production."
+            ? "Choose a project, edit its rules, and review the draft before publishing."
             : view === "owner"
               ? "Limits map to Lean/SMT predicates. Agent intents evaluate against the ACTIVE version only."
               : "Propose intents and inspect allow / block decisions with rule reasons."}
