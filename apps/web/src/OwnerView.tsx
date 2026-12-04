@@ -40,9 +40,11 @@ type Props = {
   policy: PolicyView | null;
   onPolicySaved: (policy: PolicyView) => void;
   apiOk: boolean;
+  /** Defaults to the demo application when omitted (legacy Agent/Owner tabs). */
+  applicationId?: string;
 };
 
-export function OwnerView({ policy, onPolicySaved, apiOk }: Props) {
+export function OwnerView({ policy, onPolicySaved, apiOk, applicationId = APP_ID }: Props) {
   const [form, setForm] = useState<OwnerForm | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +75,7 @@ export function OwnerView({ policy, onPolicySaved, apiOk }: Props) {
         quoteFreshnessSeconds: form.quoteFreshnessSeconds,
         paused: form.paused,
       };
-      const saved = await api<PolicyView>(`/v1/applications/${APP_ID}/policies`, {
+      const saved = await api<PolicyView>(`/v1/applications/${applicationId}/policies`, {
         method: "POST",
         headers: asOwner,
         body: JSON.stringify({

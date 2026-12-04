@@ -92,6 +92,11 @@ import {
   resolveExamplesRoot,
   writeProjectMandate,
 } from "./projects.js";
+import {
+  createOperationsStore,
+  registerOperationsRoutes,
+  type ApprovalRecord as DashboardApprovalRecord,
+} from "./dashboard/operations.js";
 
 import { createDashboardAccess, type DashboardMode } from "./dashboard/access.js";
 import { activeMandate, createMandateStore, mandateHash, publishMandate, RevisionConflict } from "./dashboard/mandate-store.js";
@@ -278,6 +283,31 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
   const proveContexts = new Map<string, ProveContext>();
   const auditLog: AuditEntry[] = [];
   const activityLog: ActivityItem[] = [];
+  /** Person 3 durable ops store (memory when no Postgres). Person 2 refines auth at release. */
+  const operationsStore = createOperationsStore(pool ?? null);
+  const recordActivity = (item: ActivityItem) => {
+    activityLog.push(item);
+    void operationsStore.appendActivity(item).catch((error: unknown) => {
+      app.log.error(error);
+    });
+  };
+  const mirrorApproval = (applicationId: string, record: ApprovalRecord) => {
+    const mirrored: DashboardApprovalRecord = {
+      approvalId: record.approvalId,
+      applicationId,
+      status: record.status,
+      revision: record.revision,
+      action: record.action,
+      mandateHash: record.mandateHash,
+      matchedRuleIds: record.matchedRuleIds,
+      requestedAt: record.requestedAt,
+      ...(record.decidedBy ? { decidedBy: record.decidedBy } : {}),
+      ...(record.decidedAt !== undefined ? { decidedAt: record.decidedAt } : {}),
+    };
+    void operationsStore.upsertApproval(mirrored).catch((error: unknown) => {
+      app.log.error(error);
+    });
+  };
 
   const demoDefinition =
     pipelineMode === "base" ? demoPolicyForEnv() : ({ ...DEMO_POLICY } as Record<string, unknown>);
@@ -680,7 +710,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
           ...(result.policyHash ? { policyHash: result.policyHash } : {}),
           decisionReceipt: decisionReceipt as Record<string, unknown>,
         };
-        activityLog.push(activity);
+        recordActivity(activity);
         return reply.code(200).send({
           decision: "BLOCK",
           violations: result.violations,
@@ -711,7 +741,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
         ...(result.intentHash ? { intentHash: result.intentHash } : {}),
         ...(result.policyHash ? { policyHash: result.policyHash } : {}),
       };
-      activityLog.push(activity);
+      recordActivity(activity);
       return reply.code(200).send({
         decision: "ALLOW",
         receiptId: result.receiptId,
@@ -935,7 +965,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       policyHash,
       ...(proofReceipt ? { receiptId: proofReceipt.id } : {}),
     };
-    activityLog.push(activity);
+    recordActivity(activity);
     return reply.code(200).send({
       decision: "ALLOW",
       ...(approvedBy !== undefined ? { approvedBy } : {}),
@@ -1218,13 +1248,15 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
         return reply.code(409).send({ error: "approval_already_decided", status: record.status });
       }
       const close = async (status: ApprovalRecord["status"]) => {
-        await saveApproval(applicationId, {
+        const next = {
           ...record,
           status,
           revision: record.revision + 1,
           decidedBy: body.data.approver,
           decidedAt: Date.now(),
-        });
+        };
+        await saveApproval(applicationId, next);
+        mirrorApproval(applicationId, next);
       };
       if (body.data.decision === "REJECT") {
         await close("REJECTED");
@@ -1466,9 +1498,12 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
           matchedRuleIds: evaluated.matchedRuleIds,
           requestedAt: Date.now(),
         };
-        if (!existing) await saveApproval(applicationId, record);
+        if (!existing) {
+          await saveApproval(applicationId, record);
+          mirrorApproval(applicationId, record);
+        }
         const productStatus = productStatusFromDecision("NEEDS_APPROVAL");
-        activityLog.push({
+        recordActivity({
           id: `activity_${action.idempotencyKey}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64),
           at,
           applicationId,
@@ -1593,7 +1628,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
           productStatus,
           decisionReceipt: decisionReceipt as Record<string, unknown>,
         };
-        activityLog.push(activity);
+        recordActivity(activity);
         return reply.code(200).send({
           decision: "BLOCK",
           productStatus,
@@ -1994,6 +2029,20 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       };
     });
     if (result && !reply.sent) return reply.code(201).send(result);
+  });
+
+  registerOperationsRoutes(app, {
+    store: operationsStore,
+    authorizeProject: dashboardAccess.authorizeProject,
+    resolveProject: async (slug) => {
+      const project = await getProject(examplesRoot, slug);
+      if (!project) return null;
+      return {
+        slug: project.slug,
+        applicationId: project.applicationId,
+        displayName: project.displayName,
+      };
+    },
   });
 
   return app;
