@@ -22,6 +22,33 @@ CREATE TABLE IF NOT EXISTS runtime_policies (
 CREATE UNIQUE INDEX IF NOT EXISTS runtime_policies_one_active
     ON runtime_policies (application_id, id) WHERE status = 'ACTIVE';
 
+-- Mandates are historical proof inputs. Publication retires the active row
+-- and inserts a revision. Its identity and contents cannot be rewritten.
+CREATE OR REPLACE FUNCTION guard_runtime_mandate_revision() RETURNS trigger AS $guard$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        IF OLD.id = 'mandate' THEN
+            RAISE EXCEPTION 'mandate revisions are immutable';
+        END IF;
+        RETURN OLD;
+    END IF;
+    IF (OLD.id = 'mandate' OR NEW.id = 'mandate') AND (
+        ROW(OLD.application_id, OLD.id, OLD.version, OLD.action_type, OLD.definition, OLD.policy_hash, OLD.created_at)
+        IS DISTINCT FROM
+        ROW(NEW.application_id, NEW.id, NEW.version, NEW.action_type, NEW.definition, NEW.policy_hash, NEW.created_at)
+        OR (OLD.status <> NEW.status AND (OLD.status <> 'ACTIVE' OR NEW.status <> 'RETIRED'))
+    ) THEN
+        RAISE EXCEPTION 'mandate revisions are immutable';
+    END IF;
+    RETURN NEW;
+END;
+$guard$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS runtime_mandate_revision_immutable ON runtime_policies;
+CREATE TRIGGER runtime_mandate_revision_immutable
+    BEFORE UPDATE OR DELETE ON runtime_policies
+    FOR EACH ROW EXECUTE FUNCTION guard_runtime_mandate_revision();
+
 CREATE TABLE IF NOT EXISTS runtime_actions (
     application_id text NOT NULL REFERENCES runtime_applications (id),
     id text NOT NULL,

@@ -11,7 +11,8 @@ export interface GatewayDecision {
 
 /**
  * Client for the Swaraj API surface the Zunno agent needs:
- * - `POST /v1/applications/:id/mandates`       (register the Agent Mandate)
+ * - `GET /v1/applications/:id/mandates`        (read the active Agent Mandate)
+ * - `POST /v1/applications/:id/mandates`       (bootstrap an empty local gateway)
  * - `POST /v1/applications/:id/unified-actions` (evaluate a typed intent)
  *
  * Wire shape: the action travels under `{"action": {...}}`. The API requires
@@ -48,9 +49,23 @@ export class SwarajClient {
     return { status: response.status, json };
   }
 
-  async registerMandate(mandate: AgentMandateWire): Promise<{ mandateId: string; version: number; policyHash: string; ruleCount: number }> {
+  async activeMandate(): Promise<{ mandateId: string; policyHash: string } | undefined> {
+    const response = await this.fetchImpl(this.url("/mandates"), {
+      headers: { authorization: `Bearer ${this.token}` },
+    });
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw new Error(`Could not read the active mandate (HTTP ${response.status})`);
+    const body = await response.json() as { mandate?: { mandateId?: unknown }; policyHash?: unknown };
+    if (typeof body.mandate?.mandateId !== "string" ||
+        typeof body.policyHash !== "string" || !/^0x[0-9a-f]{64}$/.test(body.policyHash)) {
+      throw new Error("The gateway returned an invalid active mandate");
+    }
+    return { mandateId: body.mandate.mandateId, policyHash: body.policyHash };
+  }
+
+  async registerMandate(mandate: AgentMandateWire, ownerToken = process.env.SWARAJ_APPROVER_TOKEN): Promise<{ mandateId: string; version: number; policyHash: string; ruleCount: number }> {
     // Mandates are the owner's to set: use the approver token when the API has one.
-    const { status, json } = await this.post("/mandates", mandate, process.env.SWARAJ_APPROVER_TOKEN || this.token);
+    const { status, json } = await this.post("/mandates", mandate, ownerToken || this.token);
     if (status !== 201) {
       throw new Error(`mandate registration failed: ${status} ${JSON.stringify(json).slice(0, 300)}`);
     }

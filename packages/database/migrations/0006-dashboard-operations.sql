@@ -1,4 +1,4 @@
--- 0005 — Dashboard operations: durable activity feed and approval inbox
+-- 0006 — Dashboard operations: durable activity feed and approval inbox
 -- (Person 3). Scoped by application_id; project slug resolves in the API.
 
 CREATE TABLE IF NOT EXISTS dashboard_activity (
@@ -53,5 +53,5 @@ CREATE TABLE IF NOT EXISTS dashboard_approvals (
 CREATE INDEX IF NOT EXISTS dashboard_approvals_app_status_idx
     ON dashboard_approvals (application_id, status, requested_at_ms DESC);
 
-INSERT INTO applied_migrations (ordinal, label) VALUES (5, 'dashboard-operations')
+INSERT INTO applied_migrations (ordinal, label) VALUES (6, 'dashboard-operations')
     ON CONFLICT (ordinal) DO NOTHING;

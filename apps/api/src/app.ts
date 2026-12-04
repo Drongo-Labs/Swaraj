@@ -50,6 +50,7 @@ import {
   insertReceipt,
   ensureApplication,
   getActivePolicy,
+  writeActivePolicy,
   upsertActivePolicy,
 } from "@swaraj/database";
 import type { Pool } from "pg";
@@ -92,11 +93,14 @@ import {
   writeProjectMandate,
 } from "./projects.js";
 import {
-  createBearerAuthorizeProject,
   createOperationsStore,
   registerOperationsRoutes,
   type ApprovalRecord as DashboardApprovalRecord,
 } from "./dashboard/operations.js";
+
+import { createDashboardAccess, type DashboardMode } from "./dashboard/access.js";
+import { activeMandate, createMandateStore, mandateHash, publishMandate, RevisionConflict } from "./dashboard/mandate-store.js";
+import { registerMandateRoutes, validatedMandate } from "./dashboard/mandates.js";
 
 export type ActivityItem = {
   id: string;
@@ -125,6 +129,10 @@ function isBaseSpotVenue(venue: string): boolean {
 
 export type BuildAppOptions = {
   pipelineMode?: PipelineMode;
+  dashboardMode?: DashboardMode;
+  dashboardOrigin?: string;
+  dashboardAccounts?: string;
+  examplesRoot?: string;
   receiptStore?: ReceiptStore;
   signer?: Signer;
   databaseUrl?: string;
@@ -157,6 +165,11 @@ type ApprovalRecord = {
   decidedAt?: number;
 };
 
+const LEGACY_MANDATE_WRITES = new Set([
+  "POST /v1/applications/:applicationId/mandates",
+  "PUT /v1/projects/:slug/mandate",
+  "POST /v1/projects/:slug/activate",
+]);
 const APPROVAL_DECISION_ROUTE = "/v1/applications/:applicationId/approvals/:approvalId/decision";
 /** Routes that change what the agent may do. Once an approver token is set
  * they take only that owner token, so the agent's own token cannot rewrite
@@ -244,6 +257,27 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       : undefined;
 
   const policiesMemory = new Map<string, StoredPolicy>();
+  const dashboardMode = options.dashboardMode ?? process.env.SWARAJ_DASHBOARD_MODE ?? "disabled";
+  if (dashboardMode !== "local" && dashboardMode !== "shared" && dashboardMode !== "disabled") {
+    throw new Error("Invalid SWARAJ_DASHBOARD_MODE");
+  }
+  if (dashboardMode === "local" && (pipelineMode !== "mock" || approverExpected)) {
+    throw new Error("Local dashboard mode requires mock execution and no configured approver");
+  }
+  const dashboardOrigin = options.dashboardOrigin ?? process.env.SWARAJ_DASHBOARD_ORIGIN;
+  const dashboardAccounts = options.dashboardAccounts ?? process.env.SWARAJ_DASHBOARD_ACCOUNTS;
+  const dashboardAccess = createDashboardAccess({
+    mode: dashboardMode, agentToken: token, approverToken,
+    ...(pool ? { pool } : {}),
+    ...(dashboardOrigin ? { origin: dashboardOrigin } : {}),
+    ...(dashboardAccounts ? { accounts: dashboardAccounts } : {}),
+  });
+  const mandateStore = createMandateStore(pool, async (id) => {
+    const policy = [...policiesMemory.values()].find(
+      (row) => row.applicationId === id && row.policyId === "policy_demo" && row.status === "ACTIVE",
+    );
+    return policy?.definition;
+  });
   const policyStoreKind = pool ? ("postgres" as const) : ("memory" as const);
   const decisions = new Map<string, Record<string, unknown>>();
   const proveContexts = new Map<string, ProveContext>();
@@ -279,13 +313,16 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
     pipelineMode === "base" ? demoPolicyForEnv() : ({ ...DEMO_POLICY } as Record<string, unknown>);
   const demoHash = hashObject(ObjectType.POLICY_PROFILE, demoDefinition);
   if (pool) {
-    await ensureApplication(pool, "app_demo", "Demo");
-    await upsertActivePolicy(pool, {
-      applicationId: "app_demo",
-      policyId: "policy_demo",
-      version: 1,
-      definition: demoDefinition,
-      policyHash: demoHash,
+    await mandateStore.run("app_demo", async (_tx, client) => {
+      if (!client || await getActivePolicy(client, "app_demo", "policy_demo")) return;
+      await ensureApplication(client, "app_demo", "Demo");
+      await writeActivePolicy(client, {
+        applicationId: "app_demo",
+        policyId: "policy_demo",
+        version: 1,
+        definition: demoDefinition,
+        policyHash: demoHash,
+      });
     });
   } else {
     policiesMemory.set("app_demo:policy_demo:1", {
@@ -306,6 +343,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       const row = await getActivePolicy(pool, applicationId, policyId);
       return row?.definition;
     }
+    if (policyId === MANDATE_POLICY_ID) return mandateStore.memoryActive(applicationId);
     const match = [...policiesMemory.values()].find(
       (p) => p.applicationId === applicationId && p.policyId === policyId && p.status === "ACTIVE",
     );
@@ -345,15 +383,47 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
     if (pool) await pool.end();
   });
   app.addHook("onRequest", async (request, reply) => {
+    const route = request.routeOptions.url;
+    const routeKey = `${request.method} ${route}`;
+    if (route?.startsWith("/v1/dashboard/") || request.url.startsWith("/v1/dashboard/")) {
+      reply.header("cache-control", "no-store");
+      return;
+    }
     reply.header("access-control-allow-origin", request.headers.origin ?? "*");
     reply.header("access-control-allow-headers", "authorization, content-type, accept");
     reply.header("access-control-allow-methods", "GET, POST, PUT, OPTIONS");
-    if (request.method === "OPTIONS") {
-      return reply.code(204).send();
+    if (request.method === "OPTIONS") return reply.code(204).send();
+    if (route === "/health" || route?.startsWith("/v1/webhooks/")) return;
+
+    if (dashboardMode === "shared" && (LEGACY_MANDATE_WRITES.has(routeKey) ||
+        route === "/v1/projects/:slug/mandate" || routeKey === "POST /v1/projects")) {
+      return reply.code(403).send({ error: "use_dashboard_mandate_api" });
     }
-    if (request.routeOptions.url === "/health") return;
-    // Webhooks carry the provider's signature instead of a bearer token.
-    if (request.routeOptions.url?.startsWith("/v1/webhooks/")) return;
+    const browserRequest = request.headers["x-swaraj-dashboard"] === "1";
+    if (dashboardMode === "shared" && route === "/v1/projects") {
+      if (!await dashboardAccess.principal(request)) return reply.code(401).send({ error: "unauthorized" });
+      reply.header("cache-control", "no-store");
+      return;
+    }
+    if (browserRequest) {
+      if (request.method === "GET") {
+        const id = (request.params as { applicationId?: string } | undefined)?.applicationId;
+        if (id) {
+          reply.header("cache-control", "no-store");
+          await dashboardAccess.authorizeProject(request, reply, id, "read");
+          return;
+        }
+      }
+      if (dashboardMode === "local" && await dashboardAccess.principal(request) &&
+          (route?.startsWith("/v1/projects") || route === "/v1/applications/:applicationId/actions" ||
+           routeKey === "POST /v1/applications/:applicationId/policies")) return;
+      if (dashboardMode === "shared" && routeKey === "POST /v1/applications/:applicationId/policies") {
+        const { applicationId } = request.params as { applicationId: string };
+        await dashboardAccess.authorizeProject(request, reply, applicationId, "owner");
+        return;
+      }
+      return reply.code(401).send({ error: "unauthorized" });
+    }
     const supplied = Buffer.from(request.headers.authorization ?? "");
     if (request.routeOptions.url === APPROVAL_DECISION_ROUTE) {
       // Fails closed: with no approver token set, nothing can be approved.
@@ -363,8 +433,8 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       }
       return;
     }
-    if (approverExpected && OWNER_ROUTES.has(`${request.method} ${request.routeOptions.url}`)) {
-      if (supplied.length !== approverExpected.length || !timingSafeEqual(supplied, approverExpected)) {
+    if ((approverExpected || dashboardMode === "shared") && OWNER_ROUTES.has(routeKey)) {
+      if (!approverExpected || supplied.length !== approverExpected.length || !timingSafeEqual(supplied, approverExpected)) {
         return reply.code(401).send({ error: "owner_token_required" });
       }
       return;
@@ -452,7 +522,9 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       }
       const body = request.body as Record<string, unknown>;
       const policyId = typeof body.policyId === "string" ? body.policyId : "policy_demo";
-      if (!Identifier.safeParse(policyId).success) {
+      if (!Identifier.safeParse(policyId).success ||
+          policyId === MANDATE_POLICY_ID || policyId === CERTIFICATES_ID || policyId === PROVENANCE_ID ||
+          policyId.startsWith("approval_") || policyId.startsWith("pending_")) {
         return reply.code(400).send({ error: "invalid_policy" });
       }
 
@@ -493,82 +565,84 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
         paused: pick("paused", defaults.paused),
       });
 
-      const active = await (async (): Promise<StoredPolicy | undefined> => {
-        if (pool) {
-          const row = await getActivePolicy(pool, request.params.applicationId, policyId);
-          if (!row) return undefined;
-          return {
-            applicationId: row.applicationId,
-            policyId: row.policyId,
-            version: row.version,
-            status: row.status,
-            definition: row.definition,
-            policyHash: row.policyHash,
-          };
-        }
-        return [...policiesMemory.values()].find(
-          (p) =>
-            p.applicationId === request.params.applicationId &&
-            p.policyId === policyId &&
-            p.status === "ACTIVE",
-        );
-      })();
-
-      const version =
-        typeof body.version === "number" && Number.isInteger(body.version) && body.version > 0
-          ? body.version
-          : (active?.version ?? 0) + 1;
-
-      const definition = {
-        ...normalized,
-        policyVersion: typeof normalized.policyVersion === "number" ? normalized.policyVersion : version,
-      };
-      const parsed = MandatePolicySchema.safeParse(definition);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: "invalid_policy_definition", issues: parsed.error.issues });
-      }
-
-      // AtomicAmount transforms to bigint; persist/hash as decimal strings (mandate policy wire form).
-      const storedDefinition: Record<string, unknown> = {
-        policyVersion: parsed.data.policyVersion,
-        allowedVenues: parsed.data.allowedVenues,
-        allowedAssets: parsed.data.allowedAssets,
-        maxAmountPerAction: parsed.data.maxAmountPerAction.toString(),
-        positionCap: parsed.data.positionCap.toString(),
-        dailyTurnoverCap: parsed.data.dailyTurnoverCap.toString(),
-        maxSlippageBps: parsed.data.maxSlippageBps,
-        reserveRequirement: parsed.data.reserveRequirement.toString(),
-        quoteFreshnessSeconds: parsed.data.quoteFreshnessSeconds,
-        cooldownSeconds: parsed.data.cooldownSeconds,
-        finalityRule: parsed.data.finalityRule,
-        policyExpiry: parsed.data.policyExpiry,
-        paused: parsed.data.paused,
-      };
-      const policyHash = hashObject(ObjectType.POLICY_PROFILE, storedDefinition);
-      const record: StoredPolicy = {
-        applicationId: request.params.applicationId,
-        policyId,
-        version,
-        status: "ACTIVE",
-        definition: storedDefinition,
-        policyHash,
-      };
-      if (pool) {
-        await ensureApplication(pool, record.applicationId, record.applicationId);
-        await upsertActivePolicy(pool, record);
-      } else {
-        for (const [key, existing] of policiesMemory) {
-          if (
-            existing.applicationId === record.applicationId &&
-            existing.policyId === record.policyId &&
-            existing.status === "ACTIVE"
-          ) {
-            policiesMemory.set(key, { ...existing, status: "RETIRED" });
+      return mandateStore.run(request.params.applicationId, async (_tx, client) => {
+        const active = await (async (): Promise<StoredPolicy | undefined> => {
+          if (client) {
+            const row = await getActivePolicy(client, request.params.applicationId, policyId);
+            if (!row) return undefined;
+            return {
+              applicationId: row.applicationId,
+              policyId: row.policyId,
+              version: row.version,
+              status: row.status,
+              definition: row.definition,
+              policyHash: row.policyHash,
+            };
           }
+          return [...policiesMemory.values()].find(
+            (p) =>
+              p.applicationId === request.params.applicationId &&
+              p.policyId === policyId &&
+              p.status === "ACTIVE",
+          );
+        })();
+
+        const version =
+          typeof body.version === "number" && Number.isInteger(body.version) && body.version > 0
+            ? body.version
+            : (active?.version ?? 0) + 1;
+
+        const definition = {
+          ...normalized,
+          policyVersion: typeof normalized.policyVersion === "number" ? normalized.policyVersion : version,
+        };
+        const parsed = MandatePolicySchema.safeParse(definition);
+        if (!parsed.success) {
+          return reply.code(400).send({ error: "invalid_policy_definition", issues: parsed.error.issues });
         }
-        policiesMemory.set(`${record.applicationId}:${record.policyId}:${record.version}`, record);
-      }
-      return PolicyRecordSchema.parse(record);
+
+        // AtomicAmount transforms to bigint; persist/hash as decimal strings (mandate policy wire form).
+        const storedDefinition: Record<string, unknown> = {
+          policyVersion: parsed.data.policyVersion,
+          allowedVenues: parsed.data.allowedVenues,
+          allowedAssets: parsed.data.allowedAssets,
+          maxAmountPerAction: parsed.data.maxAmountPerAction.toString(),
+          positionCap: parsed.data.positionCap.toString(),
+          dailyTurnoverCap: parsed.data.dailyTurnoverCap.toString(),
+          maxSlippageBps: parsed.data.maxSlippageBps,
+          reserveRequirement: parsed.data.reserveRequirement.toString(),
+          quoteFreshnessSeconds: parsed.data.quoteFreshnessSeconds,
+          cooldownSeconds: parsed.data.cooldownSeconds,
+          finalityRule: parsed.data.finalityRule,
+          policyExpiry: parsed.data.policyExpiry,
+          paused: parsed.data.paused,
+        };
+        const policyHash = hashObject(ObjectType.POLICY_PROFILE, storedDefinition);
+        const record: StoredPolicy = {
+          applicationId: request.params.applicationId,
+          policyId,
+          version,
+          status: "ACTIVE",
+          definition: storedDefinition,
+          policyHash,
+        };
+        if (client) {
+          await ensureApplication(client, record.applicationId, record.applicationId);
+          await writeActivePolicy(client, record);
+        } else {
+          for (const [key, existing] of policiesMemory) {
+            if (
+              existing.applicationId === record.applicationId &&
+              existing.policyId === record.policyId &&
+              existing.status === "ACTIVE"
+            ) {
+              policiesMemory.set(key, { ...existing, status: "RETIRED" });
+            }
+          }
+          policiesMemory.set(`${record.applicationId}:${record.policyId}:${record.version}`, record);
+        }
+        return PolicyRecordSchema.parse(record);
+      });
     },
   );
 
@@ -1285,18 +1359,26 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       const definition = normalizeAgentMandate(
         request.body as { rules: Array<{ ruleId: string }> },
       ) as Record<string, unknown>;
-      const version =
-        typeof (definition as { version?: unknown }).version === "number"
-          ? ((definition as { version: number }).version)
-          : 1;
-      const mandateHash = await saveActiveDefinition(applicationId, MANDATE_POLICY_ID, version, definition);
-      return reply.code(201).send({
-        mandateId: String(definition.mandateId),
-        version,
-        policyHash: mandateHash,
-        ruleCount: Array.isArray(definition.rules) ? definition.rules.length : 0,
-        issues: lintMandate(parsed.data),
-      });
+      try {
+        const revision = await mandateStore.run(applicationId, async (tx) => {
+          const current = await tx.current();
+          if (current && mandateHash({ ...definition, version: current.version }) === current.policyHash) return current;
+          if (current && current.publishedBy && current.publishedBy !== "legacy-registration") {
+            throw new RevisionConflict();
+          }
+          return publishMandate(tx, definition, "legacy-registration", parsed.data.version);
+        });
+        return reply.code(201).send({
+          mandateId: revision.mandate.mandateId,
+          version: revision.version,
+          policyHash: revision.policyHash,
+          ruleCount: parsed.data.rules.length,
+          issues: lintMandate(parsed.data),
+        });
+      } catch (error) {
+        if (error instanceof RevisionConflict) return reply.code(409).send({ error: "revision_conflict" });
+        throw error;
+      }
     },
   );
 
@@ -1308,8 +1390,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       }
       const definition = await loadActivePolicy(request.params.applicationId, MANDATE_POLICY_ID);
       if (!definition) return reply.code(404).send({ error: "mandate_not_found" });
-      const { policyHash, ...rest } = definition as { policyHash?: string };
-      return { mandate: rest, policyHash };
+      return { mandate: definition, policyHash: mandateHash(definition) };
     },
   );
 
@@ -1836,11 +1917,17 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
   );
 
   /** Dev Projects dashboard: list / scaffold examples/* and edit mandate files on disk. */
-  const examplesRoot = resolveExamplesRoot();
+  const examplesRoot = options.examplesRoot ?? resolveExamplesRoot();
+  dashboardAccess.register(app);
+  registerMandateRoutes(app, { access: dashboardAccess, mode: dashboardMode, examplesRoot, store: mandateStore });
 
-  app.get("/v1/projects", async (_request, reply) => {
+  app.get("/v1/projects", async (request, reply) => {
     try {
-      return { projects: await listProjects(examplesRoot) };
+      const projects = await listProjects(examplesRoot);
+      if (dashboardMode !== "shared") return { projects };
+      const actor = await dashboardAccess.principal(request);
+      if (!actor) return reply.code(401).send({ error: "unauthorized" });
+      return { projects: projects.filter((project) => dashboardAccess.canAccess(actor.actorId, project.applicationId, "read")) };
     } catch (err) {
       return reply.code(500).send({
         error: "projects_registry_unavailable",
@@ -1859,11 +1946,11 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       return reply.code(400).send({ error: "invalid_project", issues });
     }
     try {
-      const project = await createProjectScaffold(examplesRoot, {
+      const project = await mandateStore.run("dashboard:project-registry", () => createProjectScaffold(examplesRoot, {
         displayName: body.data.displayName,
         ...(body.data.slug !== undefined ? { slug: body.data.slug } : {}),
         ...(body.data.applicationId !== undefined ? { applicationId: body.data.applicationId } : {}),
-      });
+      }));
       return reply.code(201).send({ project });
     } catch (err) {
       const code = (err as { code?: string }).code;
@@ -1905,7 +1992,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
     const definition = normalizeAgentMandate(
       request.body as { rules: Array<{ ruleId: string }> },
     ) as Record<string, unknown>;
-    await writeProjectMandate(examplesRoot, project, definition);
+    await mandateStore.run(project.applicationId, () => writeProjectMandate(examplesRoot, project, definition));
     return {
       project,
       mandate: definition,
@@ -1918,49 +2005,35 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
     if (!slug.success) return reply.code(400).send({ error: "invalid_slug" });
     const project = await getProject(examplesRoot, slug.data);
     if (!project) return reply.code(404).send({ error: "project_not_found" });
-    let raw: unknown;
-    try {
-      raw = await readProjectMandate(examplesRoot, project);
-    } catch {
-      return reply.code(404).send({ error: "mandate_file_not_found" });
-    }
-    const parsed = AgentMandateSchema.safeParse(raw);
-    if (!parsed.success) {
-      const issues = parsed.error.issues.slice(0, 10).map((issue) => ({
-        path: issue.path.join(".") || "(root)",
-        message: issue.message,
-      }));
-      return reply.code(400).send({ error: "invalid_mandate", issues });
-    }
-    const definition = normalizeAgentMandate(
-      raw as { rules: Array<{ ruleId: string }> },
-    ) as Record<string, unknown>;
-    const version =
-      typeof (definition as { version?: unknown }).version === "number"
-        ? (definition as { version: number }).version
-        : 1;
-    const mandateHash = await saveActiveDefinition(
-      project.applicationId,
-      MANDATE_POLICY_ID,
-      version,
-      definition,
-    );
-    return reply.code(201).send({
-      project,
-      mandateId: String(definition.mandateId),
-      version,
-      policyHash: mandateHash,
-      ruleCount: Array.isArray(definition.rules) ? definition.rules.length : 0,
-      issues: lintMandate(parsed.data),
+    const result = await mandateStore.run(project.applicationId, async (tx) => {
+      let raw: unknown;
+      try {
+        raw = await readProjectMandate(examplesRoot, project);
+      } catch {
+        return reply.code(404).send({ error: "mandate_file_not_found" });
+      }
+      const mandate = validatedMandate(raw, reply);
+      if (!mandate) return;
+      const current = await activeMandate(tx);
+      const revision = current?.source === "REGISTERED" &&
+          mandateHash({ ...mandate.definition, version: current.version }) === current.policyHash
+        ? current
+        : await publishMandate(tx, mandate.definition, "legacy-local");
+      return {
+        project,
+        mandateId: String(revision.mandate.mandateId),
+        version: revision.version,
+        policyHash: revision.policyHash,
+        ruleCount: Array.isArray(revision.mandate.rules) ? revision.mandate.rules.length : 0,
+        issues: mandate.issues,
+      };
     });
+    if (result && !reply.sent) return reply.code(201).send(result);
   });
 
   registerOperationsRoutes(app, {
     store: operationsStore,
-    authorizeProject: createBearerAuthorizeProject({
-      agentToken: token,
-      ...(approverToken ? { ownerToken: approverToken } : {}),
-    }),
+    authorizeProject: dashboardAccess.authorizeProject,
     resolveProject: async (slug) => {
       const project = await getProject(examplesRoot, slug);
       if (!project) return null;

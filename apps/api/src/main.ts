@@ -1,3 +1,4 @@
+import { applyMigrations, openPool } from "@swaraj/database";
 import { assertLiveRuntimeEnv, resolvePipelineMode } from "./pipeline/index.js";
 import { buildApp } from "./app.js";
 import { embeddedProofServiceEnabled, startProofService } from "./auto-prove.js";
@@ -5,6 +6,15 @@ import { embeddedProofServiceEnabled, startProofService } from "./auto-prove.js"
 const mode = resolvePipelineMode();
 if (mode === "base") {
   assertLiveRuntimeEnv();
+}
+
+if (process.env.DATABASE_URL) {
+  const database = openPool(process.env.DATABASE_URL);
+  try {
+    await applyMigrations(database);
+  } finally {
+    await database.close();
+  }
 }
 
 const app = await buildApp(process.env.SWARAJ_DEV_TOKEN ?? "");

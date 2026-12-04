@@ -26,21 +26,24 @@ export function createGateway(config: ZunnoAgentConfig, env: NodeJS.ProcessEnv =
   return new EmbeddedGateway();
 }
 
-/** Register the Zunno mandate fixture on a live API. Returns policyHash. */
+/** Read the active mandate, bootstrapping only an empty legacy gateway. */
 export async function registerZunnoMandate(
   config: ZunnoAgentConfig,
   env: NodeJS.ProcessEnv = process.env,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<{ policyHash: string; mandateId: string } | undefined> {
   if ((env.ZUNNO_GATEWAY ?? "").toLowerCase() !== "live") return undefined;
   const token = env.SWARAJ_DEV_TOKEN?.trim();
-  if (!token || token.length < 32) return undefined;
+  if (!token || token.length < 32) throw new Error("Live Zunno requires SWARAJ_DEV_TOKEN");
+  const client = new SwarajClient(config.swarajApiUrl, config.applicationId, token, fetchImpl);
+  const active = await client.activeMandate();
+  if (active) return active;
 
   const here = dirname(fileURLToPath(import.meta.url));
   const mandateJson = JSON.parse(
     readFileSync(join(here, "..", "..", "mandate", "zunno-mandate.json"), "utf8"),
   );
   const mandate = AgentMandateWireSchema.parse(mandateJson);
-  const client = new SwarajClient(config.swarajApiUrl, config.applicationId, token);
-  const registered = await client.registerMandate(mandate);
+  const registered = await client.registerMandate(mandate, env.SWARAJ_APPROVER_TOKEN ?? "");
   return { policyHash: registered.policyHash, mandateId: registered.mandateId };
 }

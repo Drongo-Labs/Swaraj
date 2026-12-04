@@ -1,7 +1,14 @@
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { APP_ID, api, type HealthView, type PolicyView } from "./api.js";
+import {
+  APP_ID,
+  api,
+  getDashboardSession,
+  type DashboardSession,
+  type HealthView,
+  type PolicyView,
+} from "./api.js";
 import { AgentView } from "./AgentView.js";
 import { ProjectWorkspace } from "./ProjectWorkspace.js";
 import { ProjectsView } from "./ProjectsView.js";
@@ -11,6 +18,7 @@ function App() {
   const [policy, setPolicy] = useState<PolicyView | null>(null);
   const [apiOk, setApiOk] = useState<boolean | null>(null);
   const [health, setHealth] = useState<HealthView | null>(null);
+  const [session, setSession] = useState<DashboardSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const location = useLocation();
 
@@ -18,23 +26,31 @@ function App() {
     void (async () => {
       try {
         const nextHealth = await api<HealthView>("/health");
+        const currentSession = await getDashboardSession().catch(() => null);
         setHealth(nextHealth);
+        setSession(currentSession);
         setApiOk(true);
-        if (nextHealth.live === true) {
-          const next = await api<PolicyView>(`/v1/applications/${APP_ID}/policies/policy_demo`);
-          setPolicy(next);
+        if (currentSession && nextHealth.live === true) {
+          try {
+            const next = await api<PolicyView>(`/v1/applications/${APP_ID}/policies/policy_demo`);
+            setPolicy(next);
+          } catch {
+            setPolicy(null);
+          }
         }
         setError(null);
       } catch (err) {
         setApiOk(false);
         setHealth(null);
+        setSession(null);
         setError(err instanceof Error ? err.message : String(err));
       }
     })();
   }, []);
 
-  const baseLive = health?.live === true;
+  const baseLive = Boolean(session && health?.live === true);
   const onLegacy = location.pathname.startsWith("/legacy");
+  const projectsAuthed = apiOk === true && session !== null;
 
   return (
     <div className="shell">
@@ -68,12 +84,15 @@ function App() {
           )}
         </nav>
         <div className="topbar-meta">
+          <a className="btn-ghost" href="/history.html">
+            {session ? "History" : "Sign in"}
+          </a>
           <p className={`pulse ${apiOk === false ? "down" : apiOk ? "up" : ""}`}>
             {apiOk === null ? "Connecting…" : apiOk ? "API live" : "API offline"}
           </p>
           {health && (
-            <span className={`env-pill ${baseLive ? "live" : "mock"}`}>
-              {baseLive ? "Live" : "Mock"}
+            <span className={`env-pill ${health.live ? "live" : "mock"}`}>
+              {health.live ? "Live" : "Mock"}
             </span>
           )}
         </div>
@@ -85,24 +104,41 @@ function App() {
           <p className="lede">
             {location.pathname.includes("agent")
               ? "Propose intents against the demo application. Project-scoped activity lives under Projects."
-              : "Person 1 will replace this with the shared Rules panel inside each project."}
+              : "Prefer the project workspace Rules section when Person 1’s panel is available."}
           </p>
         </div>
       )}
 
       {error && onLegacy && !policy && <p className="err">{error}</p>}
 
+      {!session && apiOk === true && location.pathname.startsWith("/projects") && (
+        <p className="err" role="status">
+          Sign in to view and publish project mandates.{" "}
+          <a className="linkish" href="/history.html">
+            Open sign-in
+          </a>
+        </p>
+      )}
+
       <Routes>
         <Route path="/" element={<Navigate to="/projects" replace />} />
         <Route
           path="/projects/*"
-          element={<ProjectWorkspace apiOk={apiOk === true} health={health} />}
+          element={
+            <ProjectWorkspace
+              apiOk={projectsAuthed}
+              health={health}
+              canCreateProject={session?.mode === "local"}
+            />
+          }
         />
+        <Route path="/legacy/agent" element={<AgentView policy={policy} apiOk={apiOk === true} />} />
         <Route
-          path="/legacy/agent"
-          element={<AgentView policy={policy} apiOk={apiOk === true} />}
+          path="/legacy/editor"
+          element={
+            <ProjectsView apiOk={projectsAuthed} canCreateProject={session?.mode === "local"} />
+          }
         />
-        <Route path="/legacy/editor" element={<ProjectsView apiOk={apiOk === true} />} />
         <Route path="*" element={<Navigate to="/projects" replace />} />
       </Routes>
     </div>

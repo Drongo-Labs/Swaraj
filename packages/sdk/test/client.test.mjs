@@ -171,7 +171,15 @@ test("timeoutMs applies even when a caller signal is passed", async () => {
   const client = mockClient(
     (_url, init) =>
       new Promise((_resolve, reject) => {
-        init.signal.addEventListener("abort", () => reject(init.signal.reason));
+        const keepAlive = setTimeout(() => reject(new Error("request did not abort")), 500);
+        init.signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(keepAlive);
+            reject(init.signal.reason);
+          },
+          { once: true },
+        );
       }),
   );
   const started = Date.now();

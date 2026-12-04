@@ -1,17 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  activateProjectMandate,
+  ApiError,
   createProject,
   listProjects,
-  loadProjectMandate,
-  saveProjectMandate,
+  loadMandateWorkspace,
+  publishMandateDraft,
+  saveMandateDraft,
   type AgentMandateView,
   type ProjectRecord,
   type MandatePredicate,
   type MandateRule,
+  type MandateWorkspace,
 } from "./api.js";
 
-type Props = { apiOk: boolean };
+type Props = { apiOk: boolean; canCreateProject: boolean };
 
 type RulePreset = {
   id: string;
@@ -124,7 +126,7 @@ function findAmountPred(rule: MandateRule): { index: number; pred: MandatePredic
   return { index, pred: rule.predicates[index]! };
 }
 
-export function ProjectsView({ apiOk }: Props) {
+export function ProjectsView({ apiOk, canCreateProject }: Props) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [mandate, setMandate] = useState<AgentMandateView | null>(null);
@@ -137,42 +139,81 @@ export function ProjectsView({ apiOk }: Props) {
   const [jsonMode, setJsonMode] = useState(false);
   const [jsonDraft, setJsonDraft] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  // Pretty JSON of what is on disk, and of what was last activated in this session.
+  const [workspace, setWorkspace] = useState<MandateWorkspace | null>(null);
   const [savedJson, setSavedJson] = useState("");
-  const [activeJson, setActiveJson] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const hasEdits = mandate !== null && jsonDraft !== savedJson;
+  const dirty = mandate !== null && (hasEdits || !workspace?.draft);
+
+  useEffect(() => {
+    if (!hasEdits) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasEdits]);
 
   async function refreshProjects(preferSlug?: string) {
     const data = await listProjects();
     setProjects(data.projects);
-    const next = preferSlug ?? selected ?? data.projects[0]?.slug ?? null;
+    const requested = preferSlug ?? selected ?? new URLSearchParams(window.location.search).get("project");
+    const next = data.projects.find((project) => project.slug === requested)?.slug ?? data.projects[0]?.slug ?? null;
     setSelected(next);
     return next;
   }
 
+  function applyWorkspace(next: MandateWorkspace, projectSlug: string) {
+    const nextMandate: AgentMandateView = next.draft?.mandate ?? next.active?.mandate ?? {
+      mandateId: projectSlug,
+      version: 1,
+      agent: "*",
+      defaultEffect: "DENY",
+      validFrom: 0,
+      validUntil: Date.now() + 365 * 24 * 60 * 60 * 1000,
+      rules: [],
+    };
+    const definition = JSON.stringify(nextMandate, null, 2);
+    setWorkspace(next);
+    setMandate(nextMandate);
+    setJsonDraft(definition);
+    setSavedJson(definition);
+    setConflict(false);
+    setReviewing(false);
+  }
+
   async function loadMandate(projectSlug: string) {
-    const data = await loadProjectMandate(projectSlug);
-    setMandate(data.mandate);
-    setJsonDraft(JSON.stringify(data.mandate, null, 2));
-    setSavedJson(JSON.stringify(data.mandate, null, 2));
-    setActiveJson(null);
+    applyWorkspace(await loadMandateWorkspace(projectSlug), projectSlug);
   }
 
   useEffect(() => {
     if (!apiOk) return;
     void (async () => {
+      setBusy(true);
       try {
         setError(null);
         const next = await refreshProjects();
         if (next) await loadMandate(next);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiOk]);
 
-  async function selectProject(projectSlug: string) {
+  async function selectProject(projectSlug: string, discardPrompt = "Discard your unsaved changes?") {
+    if (hasEdits && !window.confirm(discardPrompt)) return;
+    if (projectSlug !== selected) {
+      setMandate(null);
+      setWorkspace(null);
+      setJsonDraft("");
+      setSavedJson("");
+      setJsonMode(false);
+      setConflict(false);
+    }
     setSelected(projectSlug);
+    setReviewing(false);
     setNote(null);
     setError(null);
     setExpanded(null);
@@ -180,7 +221,6 @@ export function ProjectsView({ apiOk }: Props) {
     try {
       await loadMandate(projectSlug);
     } catch (err) {
-      setMandate(null);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
@@ -188,6 +228,7 @@ export function ProjectsView({ apiOk }: Props) {
   }
 
   function syncMandate(next: AgentMandateView) {
+    setReviewing(false);
     setNote(null);
     setMandate(next);
     setJsonDraft(JSON.stringify(next, null, 2));
@@ -195,7 +236,7 @@ export function ProjectsView({ apiOk }: Props) {
 
   async function onAddProject(e: FormEvent) {
     e.preventDefault();
-    if (!displayName.trim()) return;
+    if (!displayName.trim() || (hasEdits && !window.confirm("Discard your unsaved changes?"))) return;
     setBusy(true);
     setError(null);
     setNote(null);
@@ -241,70 +282,94 @@ export function ProjectsView({ apiOk }: Props) {
     syncMandate({ ...mandate, rules: mandate.rules.filter((_, i) => i !== index) });
   }
 
+  function handleWriteError(cause: unknown) {
+    if (cause instanceof ApiError && cause.status === 409) {
+      setConflict(true);
+      setError("The draft or active mandate changed. Reload to review the latest version.");
+      return;
+    }
+    if (cause instanceof ApiError && typeof cause.detail === "object" && cause.detail !== null &&
+        "issues" in cause.detail && Array.isArray(cause.detail.issues)) {
+      setError(cause.detail.issues.map((issue) => `${issue.path}: ${issue.message}`).join(" · "));
+      return;
+    }
+    setError(cause instanceof SyntaxError ? "Check the JSON syntax and try again."
+      : cause instanceof Error ? cause.message : String(cause));
+  }
+
   async function onSave() {
-    if (!selected) return;
+    if (!selected || !workspace || conflict || reviewing) return;
     setBusy(true);
     setError(null);
     setNote(null);
     try {
-      let body = mandate;
-      if (jsonMode) body = JSON.parse(jsonDraft) as AgentMandateView;
-      if (!body) throw new Error("No mandate to save");
-      const saved = await saveProjectMandate(selected, { ...body, rules: sortRules(body.rules) });
-      syncMandate(saved.mandate);
-      setSavedJson(JSON.stringify(saved.mandate, null, 2));
-      setNote("Saved to disk. Activate to enforce for agents.");
+      const body = jsonMode ? JSON.parse(jsonDraft) as AgentMandateView : mandate;
+      if (!body || !Array.isArray(body.rules)) {
+        setError("The mandate must include a rules array.");
+        return;
+      }
+      const normalized = body.rules.every((rule) => typeof rule?.ruleId === "string")
+        ? { ...body, rules: sortRules(body.rules) }
+        : body;
+      const next = await saveMandateDraft(selected, normalized, workspace.draft?.revision ?? null);
+      applyWorkspace(next, selected);
+      if (next.draftMatchesActive) setNote("Live for agents.");
+      else if (next.saveTarget === "LOCAL_FILE") setNote("Saved to disk. Review the draft before publishing to the gateway.");
+      else setNote("Draft saved. Review it before publishing.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      handleWriteError(err);
     } finally {
       setBusy(false);
     }
   }
 
   async function onActivate() {
-    if (!selected) return;
+    if (!selected || !workspace?.draft || !reviewing || conflict) return;
     setBusy(true);
     setError(null);
     setNote(null);
     try {
-      const result = await activateProjectMandate(selected);
-      setActiveJson(savedJson);
-      setNote(
-        `Live for agents · ${result.mandateId} v${result.version} · ${result.ruleCount} rules on app “${result.project.applicationId}”.`,
-      );
+      const next = await publishMandateDraft(selected, workspace.draft.revision, workspace.active?.policyHash ?? null);
+      applyWorkspace(next, selected);
+      if (next.active) setNote(`Revision ${next.active.version} is live for agents.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setReviewing(false);
+      handleWriteError(err);
     } finally {
       setBusy(false);
     }
   }
 
   const selectedProject = projects.find((p) => p.slug === selected) ?? null;
-  const dirty = mandate !== null && jsonDraft !== savedJson;
-  const live = !dirty && activeJson !== null && activeJson === savedJson;
+  const canWrite = workspace?.canWrite === true;
+  const live = !dirty && workspace?.draftMatchesActive === true;
+  const saveTarget = workspace?.saveTarget;
+  const saveLabel = saveTarget === "LOCAL_FILE" ? "Save to disk" : "Save draft";
   const count = (effect: MandateRule["effect"]) => mandate?.rules.filter((r) => r.effect === effect).length ?? 0;
 
   const status = error
     ? { tone: "bad", text: error }
+    : mandate && !canWrite
+      ? { tone: "", text: live ? "Live for agents · Read-only" : "Read-only access" }
     : dirty
-      ? { tone: "", text: note ?? "Unsaved changes. Save to write them to disk." }
+      ? { tone: "", text: note ?? "Unsaved changes. Save a draft before publishing." }
       : live
         ? { tone: "ok", text: note ?? "Live for agents." }
-        : { tone: note ? "ok" : "", text: note ?? "On disk. Activate to enforce these rules for agents." };
+        : { tone: note ? "ok" : "", text: note ?? "Draft saved. Review it before publishing." };
 
   return (
     <div className="projects-layout enter">
       <aside className="projects-rail" aria-label="Projects">
         <div className="rail-head">
           <h2 className="mono-label">Your projects</h2>
-          <button
+          {canCreateProject && <button
             type="button"
             className="btn-ghost"
             disabled={!apiOk || busy}
             onClick={() => setShowAdd((v) => !v)}
           >
             {showAdd ? "Cancel" : "+ New"}
-          </button>
+          </button>}
         </div>
 
         {!apiOk && <p className="muted small">API offline. Start the Swaraj API to manage projects.</p>}
@@ -348,7 +413,7 @@ export function ProjectsView({ apiOk }: Props) {
                 type="button"
                 className={`project-row ${selected === project.slug ? "selected" : ""}`}
                 onClick={() => void selectProject(project.slug)}
-                disabled={!apiOk}
+                disabled={!apiOk || busy}
               >
                 <span className="glyph" aria-hidden="true">
                   {project.displayName.slice(0, 1).toUpperCase()}
@@ -375,27 +440,41 @@ export function ProjectsView({ apiOk }: Props) {
               <div className="workspace-head">
                 <div>
                   <p className="mono-label" style={{ margin: 0 }}>
-                    Mandate · <b>{selectedProject.mandatePath}</b>
+                    Mandate · <b>{saveTarget === "LOCAL_FILE" ? selectedProject.mandatePath : selectedProject.applicationId}</b>
                   </p>
                   <h2>{selectedProject.displayName}</h2>
                 </div>
-                <div className="segmented" role="group" aria-label="Editor mode">
-                  <button
-                    type="button"
-                    className={jsonMode ? "" : "active"}
-                    disabled={!mandate || busy}
-                    onClick={() => setJsonMode(false)}
-                  >
-                    Rules
-                  </button>
-                  <button
-                    type="button"
-                    className={jsonMode ? "active" : ""}
-                    disabled={!mandate || busy}
-                    onClick={() => setJsonMode(true)}
-                  >
-                    JSON
-                  </button>
+                <div className="workspace-controls">
+                  <a className="btn-ghost" href={`/history.html?project=${encodeURIComponent(selectedProject.slug)}`}>Project history</a>
+                  <div className="segmented" role="group" aria-label="Editor mode">
+                    <button
+                      type="button"
+                      className={jsonMode ? "" : "active"}
+                      disabled={!mandate || busy}
+                      onClick={() => {
+                        if (jsonMode && jsonDraft !== JSON.stringify(mandate, null, 2)) {
+                          if (window.confirm("Discard the unsaved JSON edits and switch to Rules?")) {
+                            setJsonDraft(JSON.stringify(mandate, null, 2));
+                            setError(null);
+                            setJsonMode(false);
+                          }
+                          return;
+                        }
+                        setError(null);
+                        setJsonMode(false);
+                      }}
+                    >
+                      Rules
+                    </button>
+                    <button
+                      type="button"
+                      className={jsonMode ? "active" : ""}
+                      disabled={!mandate || busy}
+                      onClick={() => setJsonMode(true)}
+                    >
+                      JSON
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -404,11 +483,12 @@ export function ProjectsView({ apiOk }: Props) {
                   className="mandate-json"
                   value={jsonDraft}
                   onChange={(e) => {
+                    setReviewing(false);
                     setNote(null);
                     setJsonDraft(e.target.value);
                   }}
                   spellCheck={false}
-                  disabled={busy}
+                  readOnly={busy || !canWrite}
                   aria-label="Mandate JSON"
                 />
               ) : !mandate ? (
@@ -436,7 +516,7 @@ export function ProjectsView({ apiOk }: Props) {
                         type="button"
                         className="preset-chip"
                         title={preset.hint}
-                        disabled={busy}
+                        disabled={busy || !canWrite}
                         onClick={() => applyPreset(preset)}
                       >
                         <span className="plus" aria-hidden="true">
@@ -514,7 +594,7 @@ export function ProjectsView({ apiOk }: Props) {
                                         <input
                                           type="number"
                                           value={String(cardPred.pred.value ?? "")}
-                                          disabled={busy}
+                                          disabled={busy || !canWrite}
                                           onChange={(e) =>
                                             setPredicate(ruleIndex, cardPred.index, {
                                               ...cardPred.pred,
@@ -530,7 +610,7 @@ export function ProjectsView({ apiOk }: Props) {
                                         <input
                                           inputMode="numeric"
                                           value={String(amountPred.pred.value ?? "")}
-                                          disabled={busy}
+                                          disabled={busy || !canWrite}
                                           onChange={(e) =>
                                             setPredicate(ruleIndex, amountPred.index, {
                                               ...amountPred.pred,
@@ -546,7 +626,7 @@ export function ProjectsView({ apiOk }: Props) {
                                     <button
                                       type="button"
                                       className="btn-ghost danger"
-                                      disabled={busy}
+                                      disabled={busy || !canWrite}
                                       onClick={() => removeRule(ruleIndex)}
                                     >
                                       Remove rule
@@ -564,34 +644,54 @@ export function ProjectsView({ apiOk }: Props) {
               )}
             </div>
 
+            {reviewing && workspace?.draft && (
+              <section className="publish-review panel" aria-labelledby="publish-heading">
+                <div className="panel-head">
+                  <h2 id="publish-heading">Publish mandate for {selectedProject.displayName}</h2>
+                  <p>{workspace.active
+                    ? `Publishing replaces the ${workspace.active.source === "DERIVED" ? "mandate derived from the Base policy" : `active revision ${workspace.active.version}`}.`
+                    : "Publishing makes this the first active mandate for the project."}</p>
+                </div>
+                <p>{workspace.draft.mandate.rules.length} rules · Agent {workspace.draft.mandate.agent}</p>
+                {workspace.draft.mandate.validUntil <= Date.now() && <p className="gate-note">This draft has expired. The gateway will block actions while it is active.</p>}
+                {workspace.draft.mandate.validFrom > Date.now() && <p className="gate-note">This draft starts in the future. The gateway will block actions until it starts.</p>}
+                {!!workspace.issues?.length && (
+                  <ul className="publish-warnings">
+                    {workspace.issues.map((issue) => <li key={`${issue.code}-${issue.ruleId}`}>{issue.message}{issue.ruleId ? ` (${issue.ruleId})` : ""}</li>)}
+                  </ul>
+                )}
+                {workspace.active && <p className="muted small">Pending approvals against the active mandate may become stale.</p>}
+                <div className="publish-actions">
+                  <button className="cta" type="button" disabled={busy} onClick={() => void onActivate()}>
+                    {busy ? "Publishing…" : "Publish mandate"}
+                  </button>
+                  <button className="btn-ghost" type="button" autoFocus disabled={busy} onClick={() => setReviewing(false)}>Cancel</button>
+                </div>
+              </section>
+            )}
             <div className="sticky-actions">
-              <div className="flow-steps" aria-hidden="true">
-                <span className={`step ${dirty ? "on" : "done"}`}>01 Edit</span>
-                <span className="step-sep" />
-                <span className={`step ${dirty ? "" : live ? "done" : "on"}`}>02 Save</span>
-                <span className="step-sep" />
-                <span className={`step ${live ? "done" : ""}`}>03 Activate</span>
-              </div>
               <p className={`dock-status ${status.tone}`} role="status">
                 {status.text}
               </p>
               <div className="dock-buttons">
+                {(conflict || (error && !mandate)) && <button className="btn-ghost" type="button" disabled={busy}
+                  onClick={() => void selectProject(selectedProject.slug, "Reload the latest draft and discard your unsaved edits?")}>Reload latest</button>}
                 <button
                   type="button"
                   className={`cta ${dirty ? "white" : "secondary"}`}
-                  disabled={!apiOk || busy || !mandate || !dirty}
+                  disabled={!apiOk || busy || conflict || !canWrite || !mandate || !dirty}
                   onClick={() => void onSave()}
                 >
-                  {busy ? "Working…" : dirty ? "Save to disk" : "Saved"}
+                  {busy ? "Working…" : dirty ? saveLabel : "Saved"}
                 </button>
                 <button
                   type="button"
                   className="cta"
-                  disabled={!apiOk || busy || !selected || dirty || live}
+                  disabled={!apiOk || busy || conflict || reviewing || !canWrite || !mandate || dirty || live}
                   title={dirty ? "Save your changes first" : undefined}
-                  onClick={() => void onActivate()}
+                  onClick={() => setReviewing(true)}
                 >
-                  {live ? "Live" : "Activate for agents"}
+                  {live ? "Live" : "Review publish"}
                 </button>
               </div>
             </div>

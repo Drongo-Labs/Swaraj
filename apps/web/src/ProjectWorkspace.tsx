@@ -25,13 +25,14 @@ import { SettingsPanel } from "./panels/SettingsPanel.js";
 type Props = {
   apiOk: boolean;
   health: HealthView | null;
+  canCreateProject?: boolean;
 };
 
 function sectionLabel(section: WorkspaceSection): string {
   return section[0]!.toUpperCase() + section.slice(1);
 }
 
-export function ProjectWorkspace({ apiOk, health }: Props) {
+export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Props) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -80,8 +81,17 @@ export function ProjectWorkspace({ apiOk, health }: Props) {
     );
   }
 
+  if (!apiOk) {
+    return <p className="muted">Sign in or reconnect the API to load projects.</p>;
+  }
+
   if (projects.length === 0) {
-    return <p className="muted">{apiOk ? "Loading projects…" : "API offline — cannot load projects."}</p>;
+    return (
+      <p className="muted">
+        {loadError ? "Could not load projects." : "Loading projects…"}
+        {canCreateProject ? " Create one from the legacy editor if needed." : null}
+      </p>
+    );
   }
 
   return (
