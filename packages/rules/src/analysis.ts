@@ -4,7 +4,7 @@ import {
   type MandatePredicate,
   type MandateRule,
 } from "@swaraj/schemas";
-import { evaluateParsedMandate, ruleMatches } from "./index.js";
+import { evaluateParsedMandate, ruleMatches } from "./evaluator.js";
 
 /** Static checks and behavioural diffs for a mandate, run before it goes live. */
 
