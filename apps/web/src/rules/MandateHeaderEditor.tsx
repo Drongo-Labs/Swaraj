@@ -1,0 +1,176 @@
+import type { AgentMandateView } from "../api.js";
+import type { FieldIssue } from "./draftModel.js";
+
+type Props = {
+  mandate: AgentMandateView;
+  disabled?: boolean;
+  issues: FieldIssue[];
+  onChange: (next: AgentMandateView) => void;
+};
+
+function toLocalDatetimeValue(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromLocalDatetimeValue(val: string, fallback: number): number {
+  if (!val) return fallback;
+  const parsed = Date.parse(val);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function fieldIssues(issues: FieldIssue[], prefix: string): FieldIssue[] {
+  return issues.filter((i) => i.path === prefix || i.path.startsWith(`${prefix}.`));
+}
+
+export function MandateHeaderEditor({ mandate, disabled = false, issues, onChange }: Props) {
+  const isWildcardAgent = mandate.agent === "*";
+
+  const updateOptionalAddress = (
+    key: "agentSigner" | "programCertifier",
+    raw: string,
+  ) => {
+    const trimmed = raw.trim();
+    const next: AgentMandateView = { ...mandate };
+    if (trimmed === "") {
+      delete next[key];
+    } else {
+      next[key] = trimmed;
+    }
+    onChange(next);
+  };
+
+  return (
+    <fieldset className="re-header" disabled={disabled}>
+      <legend className="re-legend">Mandate Scope &amp; Trust Anchors</legend>
+      <div className="re-header-grid">
+        <label className="re-field">
+          <span>Mandate ID</span>
+          <input
+            type="text"
+            value={mandate.mandateId}
+            onChange={(e) => onChange({ ...mandate, mandateId: e.target.value })}
+            placeholder="zunno_mandate_v1"
+          />
+          {fieldIssues(issues, "mandateId").map((i, idx) => (
+            <small key={idx} className="re-inline-err">{i.message}</small>
+          ))}
+        </label>
+
+        <label className="re-field">
+          <span>Version</span>
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={mandate.version}
+            onChange={(e) => {
+              const v = Number.parseInt(e.target.value, 10);
+              onChange({ ...mandate, version: Number.isFinite(v) && v >= 1 ? v : 1 });
+            }}
+          />
+          {fieldIssues(issues, "version").map((i, idx) => (
+            <small key={idx} className="re-inline-err">{i.message}</small>
+          ))}
+        </label>
+
+        <div className="re-field">
+          <span>Agent scope</span>
+          <div className="re-inline-row">
+            <label className="re-checkbox">
+              <input
+                type="checkbox"
+                checked={isWildcardAgent}
+                onChange={(e) =>
+                  onChange({
+                    ...mandate,
+                    agent: e.target.checked ? "*" : "agent-1",
+                  })
+                }
+              />
+              <span>Any agent (<code>*</code>)</span>
+            </label>
+            {!isWildcardAgent && (
+              <input
+                type="text"
+                aria-label="Agent ID"
+                value={mandate.agent}
+                onChange={(e) => onChange({ ...mandate, agent: e.target.value })}
+                placeholder="zunno-agent"
+              />
+            )}
+          </div>
+          {fieldIssues(issues, "agent").map((i, idx) => (
+            <small key={idx} className="re-inline-err">{i.message}</small>
+          ))}
+        </div>
+
+        <label className="re-field">
+          <span>Valid from</span>
+          <input
+            type="datetime-local"
+            value={toLocalDatetimeValue(mandate.validFrom)}
+            onChange={(e) =>
+              onChange({
+                ...mandate,
+                validFrom: fromLocalDatetimeValue(e.target.value, mandate.validFrom),
+              })
+            }
+          />
+          <small className="re-hint mono">Epoch ms: {mandate.validFrom}</small>
+          {fieldIssues(issues, "validFrom").map((i, idx) => (
+            <small key={idx} className="re-inline-err">{i.message}</small>
+          ))}
+        </label>
+
+        <label className="re-field">
+          <span>Valid until</span>
+          <input
+            type="datetime-local"
+            value={toLocalDatetimeValue(mandate.validUntil)}
+            onChange={(e) =>
+              onChange({
+                ...mandate,
+                validUntil: fromLocalDatetimeValue(e.target.value, mandate.validUntil),
+              })
+            }
+          />
+          <small className="re-hint mono">Epoch ms: {mandate.validUntil}</small>
+          {fieldIssues(issues, "validUntil").map((i, idx) => (
+            <small key={idx} className="re-inline-err">{i.message}</small>
+          ))}
+        </label>
+
+        <label className="re-field">
+          <span>Agent signer (optional secp256k1 0x address)</span>
+          <input
+            type="text"
+            className="mono"
+            value={mandate.agentSigner ?? ""}
+            onChange={(e) => updateOptionalAddress("agentSigner", e.target.value)}
+            placeholder="0x0000000000000000000000000000000000000000"
+          />
+          {fieldIssues(issues, "agentSigner").map((i, idx) => (
+            <small key={idx} className="re-inline-err">{i.message}</small>
+          ))}
+        </label>
+
+        <label className="re-field">
+          <span>Program certifier (optional secp256k1 0x address)</span>
+          <input
+            type="text"
+            className="mono"
+            value={mandate.programCertifier ?? ""}
+            onChange={(e) => updateOptionalAddress("programCertifier", e.target.value)}
+            placeholder="0x0000000000000000000000000000000000000000"
+          />
+          {fieldIssues(issues, "programCertifier").map((i, idx) => (
+            <small key={idx} className="re-inline-err">{i.message}</small>
+          ))}
+        </label>
+      </div>
+    </fieldset>
+  );
+}
