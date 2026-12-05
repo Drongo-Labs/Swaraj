@@ -1,72 +1,510 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ApiError,
   createProject,
   listProjects,
-  loadMandateWorkspace,
-  publishMandateDraft,
-  saveMandateDraft,
-  type AgentMandateView,
+  shortHash,
   type ProjectRecord,
-  type MandatePredicate,
-  type MandateRule,
-  type MandateWorkspace,
 } from "./api.js";
+import { AssurancePanel } from "./rules/AssurancePanel.js";
+import { MandateHeaderEditor } from "./rules/MandateHeaderEditor.js";
+import { ReviewPanel } from "./rules/ReviewPanel.js";
+import { RuleListPanel } from "./rules/RuleListPanel.js";
+import { SimulationPanel } from "./rules/SimulationPanel.js";
+import {
+  describeActiveEnforcement,
+  describeSaveTarget,
+  type FieldIssue,
+} from "./rules/draftModel.js";
+import { analyzeMandateForReview } from "./rules/simulation.js";
+import type { MandateTransport } from "./rules/transport.js";
+import {
+  useMandateDraft,
+  type MandateProjectRef,
+} from "./rules/useMandateDraft.js";
+import "./rules/rules-editor.css";
 
-type Props = { apiOk: boolean; canCreateProject: boolean };
-
-type RulePreset = {
-  id: string;
-  label: string;
-  hint: string;
-  build: (slug: string) => MandateRule;
+export type RulesPanelProps = {
+  project: MandateProjectRef;
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Optional injectable transport for standalone fixtures and tests. */
+  transport?: MandateTransport;
 };
 
-const PRESETS: RulePreset[] = [
-  {
-    id: "forbid_plus4",
-    label: "Block Wild +4",
-    hint: "Stops play_card when cardValue > 104",
-    build: () => ({
-      ruleId: "a_forbid_wild_draw_four",
-      effect: "FORBID",
-      action: "APP_ACTION",
-      predicates: [
-        { field: "context.name", operator: "EQ", value: "play_card" },
-        { field: "context.param", name: "cardValue", operator: "GT", value: "104" },
-      ],
-    }),
-  },
-  {
-    id: "permit_on_turn",
-    label: "Allow on-turn moves",
-    hint: "Permit draw/play only when onTurn",
-    build: (slug) => ({
-      ruleId: "a_permit_game_actions",
-      effect: "PERMIT",
-      action: "APP_ACTION",
-      predicates: [
-        { field: "resource.app", operator: "EQ", value: slug },
-        { field: "context.name", operator: "IN", values: ["draw_card", "play_card"] },
-        { field: "context.paramBool", name: "onTurn", operator: "EQ", value: true },
-      ],
-    }),
-  },
-  {
-    id: "cap_wager",
-    label: "Cap wager",
-    hint: "Forbid wager over 5 USDC",
-    build: (slug) => ({
-      ruleId: "forbid_wager_over_cap",
-      effect: "FORBID",
-      action: "PAYMENT",
-      predicates: [
-        { field: "resource.service", operator: "EQ", value: `${slug}_wager` },
-        { field: "context.amount", operator: "GT", value: "5000000" },
-      ],
-    }),
-  },
-];
+type SectionTab = "editor" | "simulate" | "review" | "assurance";
+
+/**
+ * Person 1's exported RulesPanel for the project workspace.
+ * Owns visual + JSON editing, browser-local lint/diff/simulation,
+ * Save/Publish UX, reload protection, and draft recovery.
+ */
+export function RulesPanel({
+  project,
+  onDirtyChange,
+  transport,
+}: RulesPanelProps) {
+  const {
+    state,
+    dirty,
+    reload,
+    updateVisual,
+    updateJson,
+    switchMode,
+    revertToLastValid,
+    discard,
+    keepRecovered,
+    discardRecovered,
+    startWithStarter,
+    save,
+    publish,
+    acceptServerAfterConflict,
+    dismissConflictKeepEdits,
+  } = useMandateDraft({
+    project,
+    ...(transport ? { transport } : {}),
+    ...(onDirtyChange ? { onDirtyChange } : {}),
+  });
+
+  const [tab, setTab] = useState<SectionTab>("editor");
+  const [modeNote, setModeNote] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setModeNote(null);
+    setStatusNotice(null);
+  }, [project.slug]);
+
+  const reviewAnalysis = useMemo(
+    () =>
+      analyzeMandateForReview(
+        state.lastValidMandate,
+        state.workspace?.active?.mandate ?? null,
+      ),
+    [state.lastValidMandate, state.workspace?.active?.mandate],
+  );
+
+  const allFieldIssues: FieldIssue[] = useMemo(
+    () => [...state.schemaIssues, ...state.apiIssues],
+    [state.schemaIssues, state.apiIssues],
+  );
+
+  const canWrite = state.workspace?.canWrite ?? true;
+  const saveMeta = state.workspace ? describeSaveTarget(state.workspace) : null;
+  const activeMeta = state.workspace
+    ? describeActiveEnforcement(state.workspace)
+    : null;
+  const hasSchemaErrors =
+    state.parseError !== null || state.schemaIssues.length > 0;
+
+  const handleModeSwitch = (target: "rules" | "json") => {
+    const res = switchMode(target);
+    setModeNote(res.switched ? null : (res.reason ?? null));
+  };
+
+  const handleSave = async () => {
+    setStatusNotice(null);
+    const ok = await save();
+    if (ok) {
+      setStatusNotice(
+        saveMeta?.affectsLocalDemoImmediately
+          ? "Saved to local project file. Embedded demos read this file on their next move."
+          : "Draft saved on server.",
+      );
+    }
+  };
+
+  const handlePublish = async () => {
+    setStatusNotice(null);
+    const ok = await publish();
+    if (ok) {
+      setStatusNotice("Published to the API gateway. Active revision updated.");
+      setTab("editor");
+    }
+  };
+
+  return (
+    <div className="re-shell" data-project-slug={project.slug}>
+      {/* Status bar: saved draft vs. active gateway enforcement */}
+      <div className="re-status-bar">
+        <div className="re-status-meta">
+          <strong>{project.displayName}</strong>
+          <span className="re-pill mono">{project.applicationId}</span>
+          {saveMeta && (
+            <span className="re-pill" title={saveMeta.detail}>
+              Target: {saveMeta.targetLabel}
+            </span>
+          )}
+          {activeMeta && (
+            <span
+              className={`re-pill ${
+                activeMeta.kind === "REGISTERED"
+                  ? "re-pill-permit"
+                  : activeMeta.kind === "DERIVED"
+                    ? "re-pill-warn"
+                    : ""
+              }`}
+              title={activeMeta.detail}
+            >
+              {activeMeta.label}
+              {state.workspace?.active?.policyHash
+                ? ` · ${shortHash(state.workspace.active.policyHash)}`
+                : ""}
+            </span>
+          )}
+          {dirty && <span className="re-pill re-pill-warn">Unsaved edits</span>}
+          {!canWrite && (
+            <span className="re-pill">Read-only access</span>
+          )}
+        </div>
+        <div className="re-inline-row">
+          <button
+            type="button"
+            className="btn-ghost"
+            disabled={state.status === "loading" || state.busyAction !== null}
+            onClick={() => void reload()}
+          >
+            Reload
+          </button>
+        </div>
+      </div>
+
+      {/* Save target & active enforcement explanation */}
+      {saveMeta && activeMeta && (
+        <p className="re-hint">
+          {saveMeta.detail} {activeMeta.detail}
+        </p>
+      )}
+
+      {/* Recovered local draft banner */}
+      {state.recoveredDraft && (
+        <div className="re-banner re-banner-warn" role="status">
+          <p>
+            <strong>Recovered unsaved draft</strong> from{" "}
+            {new Date(state.recoveredDraft.savedAt).toLocaleString()}. Review your
+            recovered changes or discard them to return to the server draft.
+          </p>
+          <div className="re-inline-row">
+            <button type="button" className="btn-primary" onClick={keepRecovered}>
+              Keep recovered edits
+            </button>
+            <button type="button" className="btn-ghost" onClick={discardRecovered}>
+              Discard recovered edits
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 409 revision conflict banner */}
+      {state.conflict && (
+        <div className="re-banner re-banner-err" role="alert">
+          <p>
+            <strong>Revision conflict on {state.conflict.action}:</strong> Another
+            update landed on the server while you were editing or reviewing. The latest
+            server revision has been reloaded while preserving your local edits.
+          </p>
+          <div className="re-inline-row">
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={acceptServerAfterConflict}
+            >
+              Load server latest (discard my edits)
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={dismissConflictKeepEdits}
+            >
+              Keep my local edits &amp; review
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* General status / error notices */}
+      {statusNotice && <p className="re-ok" role="status">{statusNotice}</p>}
+      {state.errorMessage && !state.conflict && state.status === "ready" && (
+        <div className="re-banner re-banner-err" role="alert">
+          <p>{state.errorMessage}</p>
+          {state.apiIssues.length > 0 && (
+            <ul className="re-list">
+              {state.apiIssues.map((issue, idx) => (
+                <li key={idx} className="re-inline-err">
+                  <code>{issue.path}</code>: {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Distinct load / failure states */}
+      {state.status === "loading" ? (
+        <div className="re-panel">
+          <p className="re-hint">Loading mandate workspace for {project.displayName}…</p>
+        </div>
+      ) : state.status === "unauthorized" ? (
+        <div className="re-banner re-banner-err" role="alert">
+          <p>{state.errorMessage ?? "Sign in required to access this mandate."}</p>
+          <div className="re-inline-row">
+            <a className="btn-primary" href="/history.html">
+              Sign in
+            </a>
+            <button type="button" className="btn-ghost" onClick={() => void reload()}>
+              Retry
+            </button>
+          </div>
+        </div>
+      ) : state.status === "forbidden" ? (
+        <div className="re-banner re-banner-err" role="alert">
+          <p>{state.errorMessage ?? "You do not have permission to view this mandate."}</p>
+          <button type="button" className="btn-ghost" onClick={() => void reload()}>
+            Retry
+          </button>
+        </div>
+      ) : state.status === "offline" ? (
+        <div className="re-banner re-banner-warn" role="alert">
+          <p>
+            <strong>API unavailable:</strong>{" "}
+            {state.errorMessage ?? "Could not reach the API server."}
+          </p>
+          <button type="button" className="btn-primary" onClick={() => void reload()}>
+            Retry connection
+          </button>
+        </div>
+      ) : state.status === "error" ? (
+        <div className="re-banner re-banner-err" role="alert">
+          <p>{state.errorMessage ?? "Failed to load project mandate."}</p>
+          <button type="button" className="btn-primary" onClick={() => void reload()}>
+            Retry
+          </button>
+        </div>
+      ) : state.status === "empty" ? (
+        <div className="re-panel">
+          <h3>No draft mandate yet</h3>
+          <p className="re-hint">
+            This project does not have a saved Agent Mandate yet
+            {state.workspace?.active
+              ? ` (gateway currently uses ${activeMeta?.label}).`
+              : " and no active gateway mandate is registered."}
+          </p>
+          <div className="re-inline-row">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!canWrite}
+              onClick={startWithStarter}
+            >
+              Create starter mandate
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Section tabs */}
+          <div className="re-tabs" role="tablist" aria-label="Mandate workspace views">
+            <button
+              type="button"
+              role="tab"
+              className="re-tab"
+              aria-selected={tab === "editor"}
+              onClick={() => setTab("editor")}
+            >
+              Rules &amp; JSON ({state.lastValidMandate?.rules.length ?? 0})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="re-tab"
+              aria-selected={tab === "simulate"}
+              onClick={() => setTab("simulate")}
+            >
+              Simulate
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="re-tab"
+              aria-selected={tab === "review"}
+              onClick={() => setTab("review")}
+            >
+              Review &amp; Publish
+              {reviewAnalysis.lintIssues.length > 0
+                ? ` (${reviewAnalysis.lintIssues.length} warn)`
+                : ""}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="re-tab"
+              aria-selected={tab === "assurance"}
+              onClick={() => setTab("assurance")}
+            >
+              Assurance
+            </button>
+          </div>
+
+          {tab === "editor" && (
+            <>
+              <div className="re-mode-bar">
+                <div className="re-segmented" role="group" aria-label="Editor mode">
+                  <button
+                    type="button"
+                    aria-pressed={state.mode === "rules"}
+                    onClick={() => handleModeSwitch("rules")}
+                  >
+                    Visual Rules
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={state.mode === "json"}
+                    onClick={() => handleModeSwitch("json")}
+                  >
+                    JSON
+                  </button>
+                </div>
+                {modeNote && <span className="re-inline-err">{modeNote}</span>}
+              </div>
+
+              {state.mode === "rules" && state.lastValidMandate ? (
+                <>
+                  <MandateHeaderEditor
+                    mandate={state.lastValidMandate}
+                    disabled={!canWrite}
+                    issues={allFieldIssues}
+                    onChange={updateVisual}
+                  />
+                  <RuleListPanel
+                    slug={project.slug}
+                    mandate={state.lastValidMandate}
+                    disabled={!canWrite}
+                    lintIssues={reviewAnalysis.lintIssues}
+                    fieldIssues={allFieldIssues}
+                    onChange={updateVisual}
+                  />
+                </>
+              ) : (
+                <section className="re-panel" aria-label="Raw JSON mandate editor">
+                  <div className="re-panel-head">
+                    <h3>Raw Mandate JSON</h3>
+                    {(state.parseError || state.schemaIssues.length > 0) &&
+                      state.lastValidMandate && (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={revertToLastValid}
+                        >
+                          Revert to last valid form state
+                        </button>
+                      )}
+                  </div>
+                  <textarea
+                    className="re-json-editor"
+                    aria-label="Mandate JSON"
+                    readOnly={!canWrite}
+                    value={state.jsonText}
+                    onChange={(e) => updateJson(e.target.value)}
+                    spellCheck={false}
+                  />
+                  {state.parseError && (
+                    <p className="re-inline-err">
+                      JSON syntax error: {state.parseError}
+                    </p>
+                  )}
+                  {state.schemaIssues.length > 0 && (
+                    <ul className="re-list">
+                      {state.schemaIssues.map((issue, idx) => (
+                        <li key={idx} className="re-inline-err">
+                          <code>{issue.path}</code>: {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+
+          {tab === "simulate" && (
+            <SimulationPanel
+              slug={project.slug}
+              draftMandate={state.lastValidMandate}
+              activeMandate={state.workspace?.active?.mandate ?? null}
+            />
+          )}
+
+          {tab === "review" && (
+            <ReviewPanel
+              analysis={reviewAnalysis}
+              dirty={dirty}
+              canWrite={canWrite}
+              hasSchemaErrors={hasSchemaErrors}
+              busyPublish={state.busyAction === "publish"}
+              activeLabel={activeMeta?.label ?? "No active gateway mandate"}
+              onPublish={() => void handlePublish()}
+            />
+          )}
+
+          {tab === "assurance" && <AssurancePanel />}
+
+          {/* Sticky bottom action bar (390px mobile-friendly) */}
+          <div className="re-sticky-bar" role="region" aria-label="Save and publish actions">
+            <div className="re-inline-row">
+              {dirty ? (
+                <span className="re-lint-warn">Unsaved local changes</span>
+              ) : state.workspace?.draftMatchesActive ? (
+                <span className="re-ok">Saved draft matches active gateway revision</span>
+              ) : (
+                <span className="re-hint">Saved draft differs from active gateway revision</span>
+              )}
+            </div>
+            <div className="re-inline-row">
+              {dirty && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={state.busyAction !== null}
+                  onClick={discard}
+                >
+                  Discard
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={
+                  !canWrite ||
+                  !dirty ||
+                  hasSchemaErrors ||
+                  state.busyAction !== null
+                }
+                onClick={() => void handleSave()}
+              >
+                {state.busyAction === "save"
+                  ? "Saving…"
+                  : (saveMeta?.actionLabel ?? "Save draft")}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={!canWrite || state.busyAction !== null}
+                onClick={() => setTab("review")}
+              >
+                Review &amp; Publish
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Legacy ProjectsView wrapper (keeps main.tsx working until P3's shell merges)
+// ---------------------------------------------------------------------------
+
+type ProjectsViewProps = { apiOk: boolean; canCreateProject: boolean };
 
 function slugFromName(name: string): string {
   return name
@@ -77,627 +515,143 @@ function slugFromName(name: string): string {
     .slice(0, 32);
 }
 
-function sortRules(rules: MandateRule[]): MandateRule[] {
-  return [...rules].sort((a, b) => (a.ruleId < b.ruleId ? -1 : a.ruleId > b.ruleId ? 1 : 0));
-}
-
-function ruleTitle(rule: MandateRule): string {
-  if (rule.ruleId.includes("wild_draw_four") || rule.ruleId.includes("plus4")) return "Block Wild +4";
-  if (rule.ruleId.includes("permit_game")) return "Allow game moves";
-  if (rule.ruleId.includes("off_turn")) return "Block off-turn actions";
-  if (rule.ruleId.includes("wager_over")) return "Block oversized wagers";
-  if (rule.ruleId.includes("wager") && rule.effect === "PERMIT") return "Allow wagers in cap";
-  if (rule.ruleId.includes("stake_over")) return "Block oversized stakes";
-  if (rule.ruleId.includes("stake") && rule.effect === "PERMIT") return "Allow stakes in cap";
-  if (rule.ruleId.includes("payout")) return "Allow payout";
-  return rule.ruleId.replace(/_/g, " ");
-}
-
-const OPERATORS: Record<string, string> = { EQ: "is", NEQ: "is not", GT: ">", GTE: "≥", LT: "<", LTE: "≤", IN: "in" };
-const SUBJECTS: Record<string, string> = { "context.name": "action", "resource.app": "app", "resource.service": "service" };
-const EFFECT_ORDER = ["FORBID", "REQUIRE_APPROVAL", "PERMIT"] as const;
-const EFFECT_LABEL: Record<MandateRule["effect"], string> = {
-  FORBID: "Forbid · always wins",
-  REQUIRE_APPROVAL: "Needs approval",
-  PERMIT: "Permit · only what is listed",
-};
-
-function predSubject(p: MandatePredicate): string {
-  return p.name ?? SUBJECTS[p.field] ?? p.field.split(".").pop() ?? p.field;
-}
-
-function predValue(p: MandatePredicate, full = false): string {
-  if (p.values) return p.values.join(", ");
-  const raw = String(p.value ?? "");
-  if (!full && /^0x[0-9a-f]{20,}$/i.test(raw)) return `${raw.slice(0, 8)}…${raw.slice(-4)}`;
-  if (/^\d{5,}$/.test(raw)) return raw.replace(/\B(?=(\d{3})+(?!\d))/g, "_");
-  return raw;
-}
-
-function findCardValuePred(rule: MandateRule): { index: number; pred: MandatePredicate } | null {
-  const index = rule.predicates.findIndex((p) => p.field === "context.param" && p.name === "cardValue");
-  if (index < 0) return null;
-  return { index, pred: rule.predicates[index]! };
-}
-
-function findAmountPred(rule: MandateRule): { index: number; pred: MandatePredicate } | null {
-  const index = rule.predicates.findIndex((p) => p.field === "context.amount");
-  if (index < 0) return null;
-  return { index, pred: rule.predicates[index]! };
-}
-
-export function ProjectsView({ apiOk, canCreateProject }: Props) {
+export function ProjectsView({ apiOk, canCreateProject }: ProjectsViewProps) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [mandate, setMandate] = useState<AgentMandateView | null>(null);
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [showAdd, setShowAdd] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [slug, setSlug] = useState("");
-  const [showAdd, setShowAdd] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [jsonMode, setJsonMode] = useState(false);
-  const [jsonDraft, setJsonDraft] = useState("");
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [workspace, setWorkspace] = useState<MandateWorkspace | null>(null);
-  const [savedJson, setSavedJson] = useState("");
-  const [conflict, setConflict] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
-  const hasEdits = mandate !== null && jsonDraft !== savedJson;
-  const dirty = mandate !== null && (hasEdits || !workspace?.draft);
-
-  useEffect(() => {
-    if (!hasEdits) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [hasEdits]);
-
-  async function refreshProjects(preferSlug?: string) {
-    const data = await listProjects();
-    setProjects(data.projects);
-    const requested = preferSlug ?? selected ?? new URLSearchParams(window.location.search).get("project");
-    const next = data.projects.find((project) => project.slug === requested)?.slug ?? data.projects[0]?.slug ?? null;
-    setSelected(next);
-    return next;
-  }
-
-  function applyWorkspace(next: MandateWorkspace, projectSlug: string) {
-    const nextMandate: AgentMandateView = next.draft?.mandate ?? next.active?.mandate ?? {
-      mandateId: projectSlug,
-      version: 1,
-      agent: "*",
-      defaultEffect: "DENY",
-      validFrom: 0,
-      validUntil: Date.now() + 365 * 24 * 60 * 60 * 1000,
-      rules: [],
-    };
-    const definition = JSON.stringify(nextMandate, null, 2);
-    setWorkspace(next);
-    setMandate(nextMandate);
-    setJsonDraft(definition);
-    setSavedJson(definition);
-    setConflict(false);
-    setReviewing(false);
-  }
-
-  async function loadMandate(projectSlug: string) {
-    applyWorkspace(await loadMandateWorkspace(projectSlug), projectSlug);
-  }
 
   useEffect(() => {
     if (!apiOk) return;
-    void (async () => {
-      setBusy(true);
-      try {
-        setError(null);
-        const next = await refreshProjects();
-        if (next) await loadMandate(next);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setBusy(false);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let active = true;
+    listProjects()
+      .then((res) => {
+        if (!active) return;
+        setProjects(res.projects);
+        setSelectedSlug((prev) => prev ?? res.projects[0]?.slug ?? null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Failed to load projects.");
+      });
+    return () => {
+      active = false;
+    };
   }, [apiOk]);
 
-  async function selectProject(projectSlug: string, discardPrompt = "Discard your unsaved changes?") {
-    if (hasEdits && !window.confirm(discardPrompt)) return;
-    if (projectSlug !== selected) {
-      setMandate(null);
-      setWorkspace(null);
-      setJsonDraft("");
-      setSavedJson("");
-      setJsonMode(false);
-      setConflict(false);
-    }
-    setSelected(projectSlug);
-    setReviewing(false);
-    setNote(null);
-    setError(null);
-    setExpanded(null);
-    setBusy(true);
-    try {
-      await loadMandate(projectSlug);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const selectedProject =
+    projects.find((p) => p.slug === selectedSlug) ?? projects[0] ?? null;
 
-  function syncMandate(next: AgentMandateView) {
-    setReviewing(false);
-    setNote(null);
-    setMandate(next);
-    setJsonDraft(JSON.stringify(next, null, 2));
-  }
+  const handleSelectProject = (nextSlug: string) => {
+    if (nextSlug === selectedProject?.slug) return;
+    if (
+      dirty &&
+      !window.confirm("You have unsaved mandate edits. Switch projects anyway?")
+    ) {
+      return;
+    }
+    setSelectedSlug(nextSlug);
+  };
 
-  async function onAddProject(e: FormEvent) {
+  const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (!displayName.trim() || (hasEdits && !window.confirm("Discard your unsaved changes?"))) return;
-    setBusy(true);
+    if (!displayName.trim()) return;
     setError(null);
-    setNote(null);
     try {
-      const body: { displayName: string; slug?: string } = { displayName: displayName.trim() };
-      const derived = slug.trim() || slugFromName(displayName);
-      if (derived) body.slug = derived;
-      const { project } = await createProject(body);
+      const created = await createProject({
+        displayName: displayName.trim(),
+        ...(slug.trim() ? { slug: slug.trim() } : {}),
+      });
+      setProjects((prev) => [...prev, created.project]);
+      setSelectedSlug(created.project.slug);
       setDisplayName("");
       setSlug("");
       setShowAdd(false);
-      await refreshProjects(project.slug);
-      await loadMandate(project.slug);
-      setNote(`Created ${project.displayName} → examples/${project.slug}/`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
+      setError(
+        err instanceof ApiError ? err.message : "Could not create project.",
+      );
     }
-  }
-
-  function applyPreset(preset: RulePreset) {
-    if (!mandate || !selected) return;
-    const nextRule = preset.build(selected);
-    const without = mandate.rules.filter((r) => r.ruleId !== nextRule.ruleId);
-    syncMandate({ ...mandate, rules: sortRules([...without, nextRule]) });
-    setExpanded(nextRule.ruleId);
-    setNote(`Added “${preset.label}”. Save, then Activate.`);
-  }
-
-  function setPredicate(ruleIndex: number, predIndex: number, nextPred: MandatePredicate) {
-    if (!mandate) return;
-    const rules = mandate.rules.map((r, i) => {
-      if (i !== ruleIndex) return r;
-      const predicates = r.predicates.map((p, j) => (j === predIndex ? nextPred : p));
-      return { ...r, predicates };
-    });
-    syncMandate({ ...mandate, rules });
-  }
-
-  function removeRule(index: number) {
-    if (!mandate) return;
-    syncMandate({ ...mandate, rules: mandate.rules.filter((_, i) => i !== index) });
-  }
-
-  function handleWriteError(cause: unknown) {
-    if (cause instanceof ApiError && cause.status === 409) {
-      setConflict(true);
-      setError("The draft or active mandate changed. Reload to review the latest version.");
-      return;
-    }
-    if (cause instanceof ApiError && typeof cause.detail === "object" && cause.detail !== null &&
-        "issues" in cause.detail && Array.isArray(cause.detail.issues)) {
-      setError(cause.detail.issues.map((issue) => `${issue.path}: ${issue.message}`).join(" · "));
-      return;
-    }
-    setError(cause instanceof SyntaxError ? "Check the JSON syntax and try again."
-      : cause instanceof Error ? cause.message : String(cause));
-  }
-
-  async function onSave() {
-    if (!selected || !workspace || conflict || reviewing) return;
-    setBusy(true);
-    setError(null);
-    setNote(null);
-    try {
-      const body = jsonMode ? JSON.parse(jsonDraft) as AgentMandateView : mandate;
-      if (!body || !Array.isArray(body.rules)) {
-        setError("The mandate must include a rules array.");
-        return;
-      }
-      const normalized = body.rules.every((rule) => typeof rule?.ruleId === "string")
-        ? { ...body, rules: sortRules(body.rules) }
-        : body;
-      const next = await saveMandateDraft(selected, normalized, workspace.draft?.revision ?? null);
-      applyWorkspace(next, selected);
-      if (next.draftMatchesActive) setNote("Live for agents.");
-      else if (next.saveTarget === "LOCAL_FILE") setNote("Saved to disk. Review the draft before publishing to the gateway.");
-      else setNote("Draft saved. Review it before publishing.");
-    } catch (err) {
-      handleWriteError(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onActivate() {
-    if (!selected || !workspace?.draft || !reviewing || conflict) return;
-    setBusy(true);
-    setError(null);
-    setNote(null);
-    try {
-      const next = await publishMandateDraft(selected, workspace.draft.revision, workspace.active?.policyHash ?? null);
-      applyWorkspace(next, selected);
-      if (next.active) setNote(`Revision ${next.active.version} is live for agents.`);
-    } catch (err) {
-      setReviewing(false);
-      handleWriteError(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const selectedProject = projects.find((p) => p.slug === selected) ?? null;
-  const canWrite = workspace?.canWrite === true;
-  const live = !dirty && workspace?.draftMatchesActive === true;
-  const saveTarget = workspace?.saveTarget;
-  const saveLabel = saveTarget === "LOCAL_FILE" ? "Save to disk" : "Save draft";
-  const count = (effect: MandateRule["effect"]) => mandate?.rules.filter((r) => r.effect === effect).length ?? 0;
-
-  const status = error
-    ? { tone: "bad", text: error }
-    : mandate && !canWrite
-      ? { tone: "", text: live ? "Live for agents · Read-only" : "Read-only access" }
-    : dirty
-      ? { tone: "", text: note ?? "Unsaved changes. Save a draft before publishing." }
-      : live
-        ? { tone: "ok", text: note ?? "Live for agents." }
-        : { tone: note ? "ok" : "", text: note ?? "Draft saved. Review it before publishing." };
+  };
 
   return (
-    <div className="projects-layout enter">
-      <aside className="projects-rail" aria-label="Projects">
-        <div className="rail-head">
-          <h2 className="mono-label">Your projects</h2>
-          {canCreateProject && <button
+    <div className="re-shell">
+      <div className="re-status-bar">
+        <div className="re-inline-row">
+          <label className="re-inline-row">
+            <span>Project:</span>
+            <select
+              aria-label="Select project"
+              value={selectedProject?.slug ?? ""}
+              onChange={(e) => handleSelectProject(e.target.value)}
+            >
+              {projects.map((p) => (
+                <option key={p.slug} value={p.slug}>
+                  {p.displayName} ({p.slug})
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {canCreateProject && (
+          <button
             type="button"
             className="btn-ghost"
-            disabled={!apiOk || busy}
             onClick={() => setShowAdd((v) => !v)}
           >
-            {showAdd ? "Cancel" : "+ New"}
-          </button>}
-        </div>
+            {showAdd ? "Close" : "+ New project"}
+          </button>
+        )}
+      </div>
 
-        {!apiOk && <p className="muted small">API offline. Start the Swaraj API to manage projects.</p>}
+      {error && <p className="re-inline-err">{error}</p>}
 
-        {showAdd && (
-          <form className="add-project-form" onSubmit={(e) => void onAddProject(e)}>
-            <label className="field">
-              <span>Name</span>
+      {showAdd && (
+        <form className="re-panel" onSubmit={(e) => void handleCreate(e)}>
+          <div className="re-header-grid">
+            <label className="re-field">
+              <span>Project name</span>
               <input
+                type="text"
+                required
                 value={displayName}
                 onChange={(e) => {
                   setDisplayName(e.target.value);
                   setSlug(slugFromName(e.target.value));
                 }}
-                placeholder="Zolo"
-                disabled={busy}
-                autoFocus
+                placeholder="My Agent App"
               />
             </label>
-            <label className="field">
-              <span>Folder slug</span>
+            <label className="re-field">
+              <span>Slug</span>
               <input
+                type="text"
                 value={slug}
-                onChange={(e) => setSlug(e.target.value.toLowerCase())}
-                placeholder="zolo"
-                pattern="[a-z][a-z0-9_-]{1,31}"
-                disabled={busy}
+                onChange={(e) => setSlug(e.target.value)}
+                placeholder="my-agent-app"
               />
             </label>
-            <p className="hint">Creates examples/{slug || "…"}/ with a starter mandate.</p>
-            <button type="submit" className="cta" disabled={busy || !displayName.trim()}>
-              {busy ? "Creating…" : "Create project"}
-            </button>
-          </form>
-        )}
-
-        <ul className="project-list">
-          {projects.map((project) => (
-            <li key={project.slug}>
-              <button
-                type="button"
-                className={`project-row ${selected === project.slug ? "selected" : ""}`}
-                onClick={() => void selectProject(project.slug)}
-                disabled={!apiOk || busy}
-              >
-                <span className="glyph" aria-hidden="true">
-                  {project.displayName.slice(0, 1).toUpperCase()}
-                </span>
-                <strong>{project.displayName}</strong>
-                <span className="mono">{project.slug}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {projects.length === 0 && apiOk && <p className="muted small">No projects yet. Create one.</p>}
-      </aside>
-
-      <section className="projects-workspace" aria-label="Rules editor">
-        {!selectedProject ? (
-          <div className="empty-workspace">
-            <h2>Select a project</h2>
-            <p>Rules you set here gate the agent before it acts.</p>
-            {error && <p className="err">{error}</p>}
           </div>
-        ) : (
-          <>
-            <div className="workspace-body">
-              <div className="workspace-head">
-                <div>
-                  <p className="mono-label" style={{ margin: 0 }}>
-                    Mandate · <b>{saveTarget === "LOCAL_FILE" ? selectedProject.mandatePath : selectedProject.applicationId}</b>
-                  </p>
-                  <h2>{selectedProject.displayName}</h2>
-                </div>
-                <div className="workspace-controls">
-                  <a className="btn-ghost" href={`/history.html?project=${encodeURIComponent(selectedProject.slug)}`}>Project history</a>
-                  <div className="segmented" role="group" aria-label="Editor mode">
-                    <button
-                      type="button"
-                      className={jsonMode ? "" : "active"}
-                      disabled={!mandate || busy}
-                      onClick={() => {
-                        if (jsonMode && jsonDraft !== JSON.stringify(mandate, null, 2)) {
-                          if (window.confirm("Discard the unsaved JSON edits and switch to Rules?")) {
-                            setJsonDraft(JSON.stringify(mandate, null, 2));
-                            setError(null);
-                            setJsonMode(false);
-                          }
-                          return;
-                        }
-                        setError(null);
-                        setJsonMode(false);
-                      }}
-                    >
-                      Rules
-                    </button>
-                    <button
-                      type="button"
-                      className={jsonMode ? "active" : ""}
-                      disabled={!mandate || busy}
-                      onClick={() => setJsonMode(true)}
-                    >
-                      JSON
-                    </button>
-                  </div>
-                </div>
-              </div>
+          <div className="re-inline-row">
+            <button type="submit" className="btn-primary">
+              Create project
+            </button>
+          </div>
+        </form>
+      )}
 
-              {jsonMode ? (
-                <textarea
-                  className="mandate-json"
-                  value={jsonDraft}
-                  onChange={(e) => {
-                    setReviewing(false);
-                    setNote(null);
-                    setJsonDraft(e.target.value);
-                  }}
-                  spellCheck={false}
-                  readOnly={busy || !canWrite}
-                  aria-label="Mandate JSON"
-                />
-              ) : !mandate ? (
-                <p className="muted" style={{ marginTop: "1.25rem" }}>
-                  {busy ? "Loading rules…" : "No mandate loaded."}
-                </p>
-              ) : (
-                <>
-                  <p className="gate-note">
-                    <span>
-                      <strong>Default deny.</strong> The agent can only do what a permit rule lists, and a forbid
-                      rule always wins.
-                    </span>
-                    <span className="counts">
-                      <span className="effect-pill forbid">{count("FORBID")} forbid</span>
-                      <span className="effect-pill permit">{count("PERMIT")} permit</span>
-                    </span>
-                  </p>
-
-                  <p className="section-label mono-label">Add a rule</p>
-                  <div className="preset-row" role="group" aria-label="Quick rules">
-                    {PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        className="preset-chip"
-                        title={preset.hint}
-                        disabled={busy || !canWrite}
-                        onClick={() => applyPreset(preset)}
-                      >
-                        <span className="plus" aria-hidden="true">
-                          +
-                        </span>
-                        <strong>{preset.label}</strong>
-                      </button>
-                    ))}
-                  </div>
-
-                  {EFFECT_ORDER.filter((effect) => count(effect) > 0).map((effect) => (
-                    <div key={effect}>
-                      <p className="section-label mono-label">{EFFECT_LABEL[effect]}</p>
-                      <ul className="rule-readable-list">
-                        {mandate.rules.map((rule, ruleIndex) => {
-                          if (rule.effect !== effect) return null;
-                          const open = expanded === rule.ruleId;
-                          const cardPred = findCardValuePred(rule);
-                          const amountPred = findAmountPred(rule);
-                          return (
-                            <li
-                              key={`${rule.ruleId}-${ruleIndex}`}
-                              className={`rule-readable ${rule.effect.toLowerCase()}`}
-                            >
-                              <button
-                                type="button"
-                                className="rule-readable-main"
-                                aria-expanded={open}
-                                onClick={() => setExpanded(open ? null : rule.ruleId)}
-                              >
-                                <span className={`effect-pill ${rule.effect.toLowerCase()}`}>
-                                  {rule.effect === "REQUIRE_APPROVAL" ? "Approve" : rule.effect}
-                                </span>
-                                <span className="rule-readable-copy">
-                                  <strong>{ruleTitle(rule)}</strong>
-                                  <span className="clauses">
-                                    {rule.predicates.map((p, i) => (
-                                      <span key={i} className="clause">
-                                        {predSubject(p)} <i>{OPERATORS[p.operator] ?? p.operator}</i>{" "}
-                                        <b>{predValue(p)}</b>
-                                      </span>
-                                    ))}
-                                  </span>
-                                </span>
-                                <span className={`chevron ${open ? "open" : ""}`} aria-hidden="true">
-                                  {open ? "−" : "+"}
-                                </span>
-                              </button>
-
-                              {open && (
-                                <div className="rule-readable-body reveal">
-                                  <div className="pred-table">
-                                    <div className="row head">
-                                      <span>Field</span>
-                                      <span>Op</span>
-                                      <span>{rule.ruleId}</span>
-                                    </div>
-                                    <div className="row">
-                                      <span>action type</span>
-                                      <span>EQ</span>
-                                      <span>{rule.action}</span>
-                                    </div>
-                                    {rule.predicates.map((p, i) => (
-                                      <div key={i} className="row">
-                                        <span>{p.name ? `${p.field} · ${p.name}` : p.field}</span>
-                                        <span>{p.operator}</span>
-                                        <span>{predValue(p, true)}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                  <div className="rule-edit">
-                                    {cardPred && (
-                                      <label className="field inline-edit">
-                                        <span>Block when card value is greater than</span>
-                                        <input
-                                          type="number"
-                                          value={String(cardPred.pred.value ?? "")}
-                                          disabled={busy || !canWrite}
-                                          onChange={(e) =>
-                                            setPredicate(ruleIndex, cardPred.index, {
-                                              ...cardPred.pred,
-                                              value: e.target.value,
-                                            })
-                                          }
-                                        />
-                                      </label>
-                                    )}
-                                    {amountPred && (
-                                      <label className="field inline-edit">
-                                        <span>Amount threshold (atomic units)</span>
-                                        <input
-                                          inputMode="numeric"
-                                          value={String(amountPred.pred.value ?? "")}
-                                          disabled={busy || !canWrite}
-                                          onChange={(e) =>
-                                            setPredicate(ruleIndex, amountPred.index, {
-                                              ...amountPred.pred,
-                                              value: e.target.value,
-                                            })
-                                          }
-                                        />
-                                      </label>
-                                    )}
-                                    {!cardPred && !amountPred && (
-                                      <p className="hint">Switch to JSON to edit this rule's conditions.</p>
-                                    )}
-                                    <button
-                                      type="button"
-                                      className="btn-ghost danger"
-                                      disabled={busy || !canWrite}
-                                      onClick={() => removeRule(ruleIndex)}
-                                    >
-                                      Remove rule
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  ))}
-                </>
-              )}
-            </div>
-
-            {reviewing && workspace?.draft && (
-              <section className="publish-review panel" aria-labelledby="publish-heading">
-                <div className="panel-head">
-                  <h2 id="publish-heading">Publish mandate for {selectedProject.displayName}</h2>
-                  <p>{workspace.active
-                    ? `Publishing replaces the ${workspace.active.source === "DERIVED" ? "mandate derived from the Base policy" : `active revision ${workspace.active.version}`}.`
-                    : "Publishing makes this the first active mandate for the project."}</p>
-                </div>
-                <p>{workspace.draft.mandate.rules.length} rules · Agent {workspace.draft.mandate.agent}</p>
-                {workspace.draft.mandate.validUntil <= Date.now() && <p className="gate-note">This draft has expired. The gateway will block actions while it is active.</p>}
-                {workspace.draft.mandate.validFrom > Date.now() && <p className="gate-note">This draft starts in the future. The gateway will block actions until it starts.</p>}
-                {!!workspace.issues?.length && (
-                  <ul className="publish-warnings">
-                    {workspace.issues.map((issue) => <li key={`${issue.code}-${issue.ruleId}`}>{issue.message}{issue.ruleId ? ` (${issue.ruleId})` : ""}</li>)}
-                  </ul>
-                )}
-                {workspace.active && <p className="muted small">Pending approvals against the active mandate may become stale.</p>}
-                <div className="publish-actions">
-                  <button className="cta" type="button" disabled={busy} onClick={() => void onActivate()}>
-                    {busy ? "Publishing…" : "Publish mandate"}
-                  </button>
-                  <button className="btn-ghost" type="button" autoFocus disabled={busy} onClick={() => setReviewing(false)}>Cancel</button>
-                </div>
-              </section>
-            )}
-            <div className="sticky-actions">
-              <p className={`dock-status ${status.tone}`} role="status">
-                {status.text}
-              </p>
-              <div className="dock-buttons">
-                {(conflict || (error && !mandate)) && <button className="btn-ghost" type="button" disabled={busy}
-                  onClick={() => void selectProject(selectedProject.slug, "Reload the latest draft and discard your unsaved edits?")}>Reload latest</button>}
-                <button
-                  type="button"
-                  className={`cta ${dirty ? "white" : "secondary"}`}
-                  disabled={!apiOk || busy || conflict || !canWrite || !mandate || !dirty}
-                  onClick={() => void onSave()}
-                >
-                  {busy ? "Working…" : dirty ? saveLabel : "Saved"}
-                </button>
-                <button
-                  type="button"
-                  className="cta"
-                  disabled={!apiOk || busy || conflict || reviewing || !canWrite || !mandate || dirty || live}
-                  title={dirty ? "Save your changes first" : undefined}
-                  onClick={() => setReviewing(true)}
-                >
-                  {live ? "Live" : "Review publish"}
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </section>
+      {selectedProject ? (
+        <RulesPanel project={selectedProject} onDirtyChange={setDirty} />
+      ) : (
+        <p className="re-empty">
+          {apiOk
+            ? "No registered projects found."
+            : "Connect to the API server to load projects."}
+        </p>
+      )}
     </div>
   );
 }

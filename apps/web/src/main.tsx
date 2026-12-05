@@ -7,10 +7,33 @@ import { OwnerView } from "./OwnerView.js";
 import "./style.css";
 
 type View = "projects" | "owner" | "agent";
+type Theme = "dark" | "light";
+
+const THEME_STORAGE_KEY = "swaraj.dashboard.theme.v1";
+
+function readInitialTheme(): Theme {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Ignore storage access failures.
+  }
+  return "dark";
+}
 
 function App() {
   const [view, setView] = useState<View>("projects");
+  const [theme, setTheme] = useState<Theme>(() => readInitialTheme());
   const [policy, setPolicy] = useState<PolicyView | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage access failures.
+    }
+  }, [theme]);
   const [apiOk, setApiOk] = useState<boolean | null>(null);
   // Owner and Agent drive the Base trading pipeline, so they appear only when the API runs it live.
   const [baseLive, setBaseLive] = useState(false);
@@ -61,6 +84,15 @@ function App() {
           ))}
         </nav>
         <div className="topbar-meta">
+          <button
+            type="button"
+            className="btn-ghost"
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+            aria-pressed={theme === "light"}
+            onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+          >
+            {theme === "dark" ? "☀ Light" : "☾ Dark"}
+          </button>
           <a className="btn-ghost" href="/history.html">{session ? "History" : "Sign in"}</a>
           <p className={`pulse ${apiOk === false ? "down" : apiOk ? "up" : ""}`}>
             {apiOk === null ? "Connecting…" : apiOk ? "API live" : "API offline"}
