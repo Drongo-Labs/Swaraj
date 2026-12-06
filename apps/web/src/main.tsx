@@ -48,7 +48,7 @@ function App() {
     })();
   }, []);
 
-  const baseLive = Boolean(session && health?.live === true);
+  const baseLive = policy !== null && health?.live === true;
   const onLegacy = location.pathname.startsWith("/legacy");
   const projectsAuthed = apiOk === true && session !== null;
 
@@ -74,17 +74,19 @@ function App() {
               >
                 Agent demo
               </Link>
+            </>
+          )}
+          {session?.mode === "local" && (
               <Link
                 className={`tab ${location.pathname.startsWith("/legacy/editor") ? "active" : ""}`}
                 to="/legacy/editor"
               >
                 Legacy editor
               </Link>
-            </>
           )}
         </nav>
         <div className="topbar-meta">
-          <a className="btn-ghost" href="/history.html">
+          <a className="btn-ghost" href={session ? "/history.html" : `/history.html?returnTo=${encodeURIComponent(location.pathname + location.search)}`}>
             {session ? "History" : "Sign in"}
           </a>
           <p className={`pulse ${apiOk === false ? "down" : apiOk ? "up" : ""}`}>
@@ -104,17 +106,17 @@ function App() {
           <p className="lede">
             {location.pathname.includes("agent")
               ? "Propose intents against the demo application. Project-scoped activity lives under Projects."
-              : "Prefer the project workspace Rules section when Person 1’s panel is available."}
+              : "Manage a project mandate or scaffold a local example."}
           </p>
         </div>
       )}
 
-      {error && onLegacy && !policy && <p className="err">{error}</p>}
+      {error && <p className="err" role="status">Could not connect to the API. {error}</p>}
 
       {!session && apiOk === true && location.pathname.startsWith("/projects") && (
         <p className="err" role="status">
           Sign in to view and publish project mandates.{" "}
-          <a className="linkish" href="/history.html">
+          <a className="linkish" href={`/history.html?returnTo=${encodeURIComponent(location.pathname + location.search)}`}>
             Open sign-in
           </a>
         </p>

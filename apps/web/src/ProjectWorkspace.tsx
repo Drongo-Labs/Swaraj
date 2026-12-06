@@ -33,11 +33,12 @@ function sectionLabel(section: WorkspaceSection): string {
 }
 
 export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Props) {
-  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [projects, setProjects] = useState<ProjectRecord[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
+    if (!apiOk) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -53,7 +54,7 @@ export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Pr
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [apiOk]);
 
   const confirmLeave = useCallback(() => {
     if (!dirty) return true;
@@ -70,6 +71,8 @@ export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Pr
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  if (!apiOk) return null;
+
   if (loadError) {
     return (
       <p className="err">
@@ -81,14 +84,12 @@ export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Pr
     );
   }
 
-  if (!apiOk) {
-    return <p className="muted">Sign in or reconnect the API to load projects.</p>;
-  }
+  if (!projects) return <p className="muted" role="status">Loading projects…</p>;
 
   if (projects.length === 0) {
     return (
       <p className="muted">
-        {loadError ? "Could not load projects." : "Loading projects…"}
+        No projects assigned.
         {canCreateProject ? " Create one from the legacy editor if needed." : null}
       </p>
     );
@@ -165,7 +166,7 @@ function WorkspaceFrame({
 
   function go(nextSlug: string, nextSection: WorkspaceSection) {
     if ((nextSlug !== currentSlug || nextSection !== section) && !confirmLeave()) return;
-    if (nextSlug !== currentSlug) onDirtyChange(false);
+    if (nextSlug !== currentSlug || nextSection !== section) onDirtyChange(false);
     void navigate(`/projects/${nextSlug}/${nextSection}`);
   }
 
@@ -202,6 +203,7 @@ function WorkspaceFrame({
               key={id}
               type="button"
               className={`tab ${section === id ? "active" : ""}`}
+              aria-current={section === id ? "page" : undefined}
               onClick={() => go(project.slug, id)}
             >
               {sectionLabel(id)}
@@ -212,15 +214,15 @@ function WorkspaceFrame({
 
       <div className="workspace-body">
         {section === "rules" && (
-          <RulesPanel project={dashboardProject} onDirtyChange={onDirtyChange} />
+          <RulesPanel key={project.slug} project={project} onDirtyChange={onDirtyChange} />
         )}
         {section === "history" && <HistoryPanel project={dashboardProject} />}
         {section === "activity" && (
-          <ActivityPanel project={dashboardProject} activityId={activityId} />
+          <ActivityPanel key={project.slug} project={dashboardProject} activityId={activityId} />
         )}
-        {section === "approvals" && <ApprovalsPanel project={dashboardProject} />}
+        {section === "approvals" && <ApprovalsPanel key={project.slug} project={dashboardProject} />}
         {section === "settings" && (
-          <SettingsPanel project={dashboardProject} health={health} apiOk={apiOk} />
+          <SettingsPanel key={project.slug} project={dashboardProject} health={health} apiOk={apiOk} />
         )}
       </div>
     </div>

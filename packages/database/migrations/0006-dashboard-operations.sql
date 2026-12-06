@@ -1,9 +1,10 @@
 -- 0006 — Dashboard operations: durable activity feed and approval inbox
--- (Person 3). Scoped by application_id; project slug resolves in the API.
+-- Scoped by runtime application IDs resolved from the project registry.
+-- The legacy applications table is a separate ledger.
 
 CREATE TABLE IF NOT EXISTS dashboard_activity (
-    id                TEXT PRIMARY KEY,
-    application_id    TEXT NOT NULL REFERENCES applications(id),
+    id                TEXT NOT NULL,
+    application_id    TEXT NOT NULL,
     at_ms             BIGINT NOT NULL,
     action            TEXT NOT NULL,
     idempotency_key   TEXT NOT NULL,
@@ -20,7 +21,8 @@ CREATE TABLE IF NOT EXISTS dashboard_activity (
     decision_receipt  JSONB,
     proof             JSONB,
     payload           JSONB NOT NULL DEFAULT '{}'::jsonb,
-    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (application_id, id)
 );
 
 CREATE INDEX IF NOT EXISTS dashboard_activity_app_at_idx
@@ -34,7 +36,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS dashboard_activity_app_idem_idx
 
 CREATE TABLE IF NOT EXISTS dashboard_approvals (
     approval_id       TEXT NOT NULL,
-    application_id    TEXT NOT NULL REFERENCES applications(id),
+    application_id    TEXT NOT NULL,
     status            TEXT NOT NULL
                         CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'STALE')),
     revision          INTEGER NOT NULL DEFAULT 1,

@@ -348,7 +348,7 @@ export const getDashboardActivity = (slug: string, activityId: string) =>
   );
 
 export const listDashboardApprovals = (slug: string, status: "OPEN" | DashboardApproval["status"] = "OPEN") =>
-  api<{ project: DashboardProject; items: DashboardApproval[]; pendingCount: number }>(
+  api<{ project: DashboardProject; items: DashboardApproval[]; pendingCount: number; canDecide: boolean }>(
     `/v1/dashboard/projects/${encodeURIComponent(slug)}/approvals?status=${encodeURIComponent(status)}`,
   );
 
@@ -360,10 +360,9 @@ export const getDashboardApproval = (slug: string, approvalId: string) =>
 export const decideDashboardApproval = (
   slug: string,
   approvalId: string,
-  body: { decision: "APPROVE" | "REJECT"; approver?: string },
+  body: { decision: "APPROVE" | "REJECT" },
 ) =>
   api<{
-    project: DashboardProject;
     approval: DashboardApproval;
     decision: "ALLOW" | "BLOCK";
     productStatus: string;

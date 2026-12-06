@@ -24,6 +24,12 @@ async function buildOpsApp(store = createMemoryOperationsStore()) {
     store,
     authorizeProject: createBearerAuthorizeProject({ agentToken, ownerToken }),
     resolveProject: async (slug) => projects[slug] ?? null,
+    canDecide: (actorId) => actorId === "owner",
+    onApprovalDecision: async (ownedApp, approvalId, decision, actorId, reply) => {
+      const result = await store.decideApproval(ownedApp, approvalId, decision, actorId);
+      if (!result.ok) return reply.code(result.error === "approval_not_found" ? 404 : 409).send(result);
+      return { approval: result.record, decision: decision === "APPROVE" ? "ALLOW" : "BLOCK" };
+    },
   });
   await app.ready();
   return { app, store };
@@ -154,6 +160,7 @@ test("approvals inbox: pending, expired, and already-decided across apps", async
     });
     assert.equal(reject.statusCode, 200);
     assert.equal(reject.json().approval.status, "REJECTED");
+    assert.equal(reject.json().approval.decidedBy, "owner");
 
     const agentForbidden = await app.inject({
       method: "POST",

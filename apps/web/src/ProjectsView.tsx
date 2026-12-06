@@ -13,7 +13,12 @@ import {
   type MandateWorkspace,
 } from "./api.js";
 
-type Props = { apiOk: boolean; canCreateProject: boolean };
+type Props = {
+  apiOk: boolean;
+  canCreateProject: boolean;
+  project?: Pick<ProjectRecord, "slug" | "applicationId" | "displayName" | "mandatePath">;
+  onDirtyChange?: (dirty: boolean) => void;
+};
 
 type RulePreset = {
   id: string;
@@ -126,9 +131,9 @@ function findAmountPred(rule: MandateRule): { index: number; pred: MandatePredic
   return { index, pred: rule.predicates[index]! };
 }
 
-export function ProjectsView({ apiOk, canCreateProject }: Props) {
+export function ProjectsView({ apiOk, canCreateProject, project, onDirtyChange }: Props) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(project?.slug ?? null);
   const [mandate, setMandate] = useState<AgentMandateView | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [slug, setSlug] = useState("");
@@ -147,11 +152,17 @@ export function ProjectsView({ apiOk, canCreateProject }: Props) {
   const dirty = mandate !== null && (hasEdits || !workspace?.draft);
 
   useEffect(() => {
-    if (!hasEdits) return;
+    if (onDirtyChange || !hasEdits) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [hasEdits]);
+  }, [hasEdits, onDirtyChange]);
+
+  useEffect(() => {
+    onDirtyChange?.(hasEdits);
+  }, [hasEdits, onDirtyChange]);
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   async function refreshProjects(preferSlug?: string) {
     const data = await listProjects();
@@ -191,7 +202,7 @@ export function ProjectsView({ apiOk, canCreateProject }: Props) {
       setBusy(true);
       try {
         setError(null);
-        const next = await refreshProjects();
+        const next = project?.slug ?? await refreshProjects();
         if (next) await loadMandate(next);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -200,7 +211,7 @@ export function ProjectsView({ apiOk, canCreateProject }: Props) {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiOk]);
+  }, [apiOk, project?.slug]);
 
   async function selectProject(projectSlug: string, discardPrompt = "Discard your unsaved changes?") {
     if (hasEdits && !window.confirm(discardPrompt)) return;
@@ -340,7 +351,7 @@ export function ProjectsView({ apiOk, canCreateProject }: Props) {
     }
   }
 
-  const selectedProject = projects.find((p) => p.slug === selected) ?? null;
+  const selectedProject = project ?? projects.find((p) => p.slug === selected) ?? null;
   const canWrite = workspace?.canWrite === true;
   const live = !dirty && workspace?.draftMatchesActive === true;
   const saveTarget = workspace?.saveTarget;
@@ -358,8 +369,8 @@ export function ProjectsView({ apiOk, canCreateProject }: Props) {
         : { tone: note ? "ok" : "", text: note ?? "Draft saved. Review it before publishing." };
 
   return (
-    <div className="projects-layout enter">
-      <aside className="projects-rail" aria-label="Projects">
+    <div className={project ? "enter" : "projects-layout enter"}>
+      {!project && <aside className="projects-rail" aria-label="Projects">
         <div className="rail-head">
           <h2 className="mono-label">Your projects</h2>
           {canCreateProject && <button
@@ -425,7 +436,7 @@ export function ProjectsView({ apiOk, canCreateProject }: Props) {
           ))}
         </ul>
         {projects.length === 0 && apiOk && <p className="muted small">No projects yet. Create one.</p>}
-      </aside>
+      </aside>}
 
       <section className="projects-workspace" aria-label="Rules editor">
         {!selectedProject ? (
@@ -445,7 +456,7 @@ export function ProjectsView({ apiOk, canCreateProject }: Props) {
                   <h2>{selectedProject.displayName}</h2>
                 </div>
                 <div className="workspace-controls">
-                  <a className="btn-ghost" href={`/history.html?project=${encodeURIComponent(selectedProject.slug)}`}>Project history</a>
+                  {!project && <a className="btn-ghost" href={`/projects/${encodeURIComponent(selectedProject.slug)}/history`}>Project history</a>}
                   <div className="segmented" role="group" aria-label="Editor mode">
                     <button
                       type="button"

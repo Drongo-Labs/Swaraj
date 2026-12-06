@@ -16,6 +16,7 @@ export function ApprovalsPanel({ project }: Props) {
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("id");
   const [items, setItems] = useState<DashboardApproval[]>([]);
+  const [canDecide, setCanDecide] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [selected, setSelected] = useState<DashboardApproval | null>(null);
   const [loading, setLoading] = useState(true);
@@ -25,11 +26,11 @@ export function ApprovalsPanel({ project }: Props) {
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const result = await listDashboardApprovals(project.slug, "OPEN");
       setItems(result.items);
       setPendingCount(result.pendingCount);
+      setCanDecide(result.canDecide);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -69,16 +70,15 @@ export function ApprovalsPanel({ project }: Props) {
     setNote(null);
     setError(null);
     try {
-      const result = await decideDashboardApproval(project.slug, selectedId, {
-        decision,
-        approver: "dashboard-owner",
-      });
+      const result = await decideDashboardApproval(project.slug, selectedId, { decision });
       setSelected(result.approval);
       setNote(`${decision} recorded · ${result.productStatus}`);
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
       await refresh();
+      const latest = await getDashboardApproval(project.slug, selectedId).catch(() => null);
+      if (latest) setSelected(latest.approval);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -173,7 +173,8 @@ export function ApprovalsPanel({ project }: Props) {
                 </dd>
               </div>
             </dl>
-            {selected.status === "PENDING" && (
+            {selected.status === "PENDING" && !canDecide && <p className="muted">Read-only access.</p>}
+            {selected.status === "PENDING" && canDecide && (
               <div className="sticky-actions">
                 <button type="button" className="primary" disabled={busy} onClick={() => void decide("APPROVE")}>
                   Approve

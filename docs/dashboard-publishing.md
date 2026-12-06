@@ -8,7 +8,7 @@ Saving an embedded Zunno mandate atomically updates its file. The game reads the
 
 ## Shared deployment
 
-1. Configure Postgres, set `SWARAJ_DASHBOARD_MODE=shared`, and set `SWARAJ_DASHBOARD_ORIGIN` to the exact HTTPS origin of the dashboard. Serve `apps/web/dist` and proxy `/v1` and `/health` on that origin. Preserve request headers, including `Origin` and cookies.
+1. Configure Postgres, set `SWARAJ_DASHBOARD_MODE=shared`, and set `SWARAJ_DASHBOARD_ORIGIN` to the exact HTTPS origin of the dashboard. Serve `apps/web/dist` and proxy `/v1` and `/health` on that origin. Serve `index.html` for direct requests to `/projects`, `/projects/*`, and `/legacy/*`. Preserve request headers, including `Origin` and cookies.
 2. Configure the project registry under `SWARAJ_EXAMPLES_DIR`. Provision dashboard accounts on the API server with `SWARAJ_DASHBOARD_ACCOUNTS`. Each account uses a separate high-entropy credential and a map from **application ID** to `read` or `owner`. An owner can write and publish. A reader can inspect mandates and history. Keep API and dashboard credentials separate.
 3. Sign in at `/history.html`. The server issues an eight-hour cookie and stores its digest in Postgres. Removing an account or its project access takes effect on subsequent requests. The API startup applies the numbered migration before opening the listener.
 

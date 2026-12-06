@@ -189,3 +189,17 @@ CREATE TABLE IF NOT EXISTS runtime_decision_proof_jobs (
     last_error text,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Carry forward approvals written before the dashboard operations tables existed.
+INSERT INTO dashboard_approvals (
+    application_id, approval_id, status, revision, action, mandate_hash,
+    matched_rule_ids, requested_at_ms, decided_by, decided_at_ms, expires_at_ms
+)
+SELECT application_id, definition->>'approvalId', definition->>'status',
+       version, definition->'action', definition->>'mandateHash',
+       definition->'matchedRuleIds', (definition->>'requestedAt')::bigint,
+       definition->>'decidedBy', (definition->>'decidedAt')::bigint,
+       (definition->'action'->>'expiry')::bigint
+  FROM runtime_policies
+ WHERE status = 'ACTIVE' AND id = 'approval_' || (definition->>'approvalId')
+ ON CONFLICT (application_id, approval_id) DO NOTHING;

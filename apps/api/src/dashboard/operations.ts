@@ -1,9 +1,6 @@
-/**
- * Person 3 — dashboard operations: durable activity + approvals inbox.
- * Person 2 wires authorizeProject + dual-write into action paths at release.
- */
+/** Durable dashboard activity and approval inbox. */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 
 export type ActivityItem = {
@@ -89,6 +86,14 @@ export type OperationsStore = {
     | { ok: true; record: ApprovalRecord }
     | { ok: false; error: "approval_not_found" | "approval_already_decided" | "approval_expired"; status?: string }
   >;
+  closeApproval(
+    applicationId: string,
+    approvalId: string,
+    status: Exclude<ApprovalRecord["status"], "PENDING">,
+    actorId: string,
+    nowMs: number,
+    client?: PoolClient,
+  ): Promise<ApprovalRecord | null>;
   countPending(applicationId: string): Promise<number>;
 };
 
@@ -96,12 +101,14 @@ export type OperationsDeps = {
   authorizeProject: AuthorizeProject;
   resolveProject: (slug: string) => Promise<ProjectRef | null>;
   store: OperationsStore;
-  /** Optional: Person 2 wires gateway settlement after dashboard APPROVE. */
-  onApprovalApproved?: (
+  canDecide: (actorId: string, applicationId: string) => boolean;
+  onApprovalDecision: (
     applicationId: string,
-    record: ApprovalRecord,
+    approvalId: string,
+    decision: "APPROVE" | "REJECT",
     actorId: string,
-  ) => Promise<{ statusCode: number; body: unknown } | void>;
+    reply: FastifyReply,
+  ) => Promise<unknown>;
 };
 
 const DecisionSchema = z.enum(["ALLOW", "BLOCK", "NEEDS_APPROVAL"]);
@@ -192,7 +199,10 @@ export function createMemoryOperationsStore(): OperationsStore {
 
   return {
     async appendActivity(item) {
-      activity.set(key(item.applicationId, item.id), { ...item });
+      const activityKey = key(item.applicationId, item.id);
+      const previous = activity.get(activityKey);
+      if (previous && item.decision === "NEEDS_APPROVAL" && previous.decision !== "NEEDS_APPROVAL") return previous;
+      activity.set(activityKey, { ...item });
       return item;
     },
     async listActivity(applicationId, filter = {}) {
@@ -229,7 +239,10 @@ export function createMemoryOperationsStore(): OperationsStore {
       return activity.get(key(applicationId, activityId)) ?? null;
     },
     async upsertApproval(record) {
-      approvals.set(key(record.applicationId, record.approvalId), { ...record });
+      const approvalKey = key(record.applicationId, record.approvalId);
+      const existing = approvals.get(approvalKey);
+      if (existing && existing.revision >= record.revision) return existing;
+      approvals.set(approvalKey, { ...record });
       return record;
     },
     async listApprovals(applicationId, filter = {}) {
@@ -274,6 +287,14 @@ export function createMemoryOperationsStore(): OperationsStore {
       approvals.set(key(applicationId, approvalId), next);
       return { ok: true, record: next };
     },
+    async closeApproval(applicationId, approvalId, status, actorId, nowMs) {
+      const approvalKey = key(applicationId, approvalId);
+      const record = approvals.get(approvalKey);
+      if (record?.status !== "PENDING") return null;
+      const next = { ...record, status, revision: record.revision + 1, decidedBy: actorId, decidedAt: nowMs };
+      approvals.set(approvalKey, next);
+      return next;
+    },
     async countPending(applicationId) {
       return [...approvals.values()].filter(
         (a) => a.applicationId === applicationId && a.status === "PENDING",
@@ -309,6 +330,7 @@ export function createOperationsStore(pool: Pool | null | undefined): Operations
            decision_receipt = EXCLUDED.decision_receipt,
            proof = EXCLUDED.proof,
            payload = EXCLUDED.payload
+         WHERE EXCLUDED.decision <> 'NEEDS_APPROVAL' OR dashboard_activity.decision = 'NEEDS_APPROVAL'
          `,
         [
           item.id,
@@ -391,7 +413,7 @@ export function createOperationsStore(pool: Pool | null | undefined): Operations
     },
 
     async upsertApproval(record) {
-      await pool.query(
+      const { rows } = await pool.query(
         `INSERT INTO dashboard_approvals (
            approval_id, application_id, status, revision, action, mandate_hash,
            matched_rule_ids, requested_at_ms, decided_by, decided_at_ms, expires_at_ms, updated_at
@@ -408,7 +430,9 @@ export function createOperationsStore(pool: Pool | null | undefined): Operations
            decided_by = EXCLUDED.decided_by,
            decided_at_ms = EXCLUDED.decided_at_ms,
            expires_at_ms = EXCLUDED.expires_at_ms,
-           updated_at = now()`,
+           updated_at = now()
+         WHERE dashboard_approvals.revision < EXCLUDED.revision
+         RETURNING *`,
         [
           record.approvalId,
           record.applicationId,
@@ -423,7 +447,8 @@ export function createOperationsStore(pool: Pool | null | undefined): Operations
           record.expiresAt ?? null,
         ],
       );
-      return record;
+      if (rows[0]) return rowToApproval(rows[0] as Record<string, unknown>);
+      return (await this.getApproval(record.applicationId, record.approvalId))!;
     },
 
     async listApprovals(applicationId, filter = {}) {
@@ -512,6 +537,17 @@ export function createOperationsStore(pool: Pool | null | undefined): Operations
       }
     },
 
+    async closeApproval(applicationId, approvalId, status, actorId, nowMs, client = undefined) {
+      const { rows } = await (client ?? pool).query(
+        `UPDATE dashboard_approvals SET status = $3, revision = revision + 1,
+           decided_by = $4, decided_at_ms = $5, updated_at = now()
+         WHERE application_id = $1 AND approval_id = $2 AND status = 'PENDING'
+         RETURNING *`,
+        [applicationId, approvalId, status, actorId, nowMs],
+      );
+      return rows[0] ? rowToApproval(rows[0] as Record<string, unknown>) : null;
+    },
+
     async countPending(applicationId) {
       const { rows } = await pool.query(
         `SELECT count(*)::int AS n FROM dashboard_approvals
@@ -556,7 +592,7 @@ export function createBearerAuthorizeProject(options: {
 }
 
 export function registerOperationsRoutes(app: FastifyInstance, deps: OperationsDeps): void {
-  const { authorizeProject, resolveProject, store, onApprovalApproved } = deps;
+  const { authorizeProject, resolveProject, store, canDecide, onApprovalDecision } = deps;
 
   const withProject = async (
     request: FastifyRequest<{ Params: { slug: string } }>,
@@ -626,7 +662,7 @@ export function registerOperationsRoutes(app: FastifyInstance, deps: OperationsD
     }
     const items = await store.listApprovals(ctx.project.applicationId, filter);
     const pendingCount = await store.countPending(ctx.project.applicationId);
-    return { project: ctx.project, items, pendingCount };
+    return { project: ctx.project, items, pendingCount, canDecide: canDecide(ctx.principal.actorId, ctx.project.applicationId) };
   });
 
   app.get<{ Params: { slug: string; approvalId: string } }>(
@@ -647,36 +683,10 @@ export function registerOperationsRoutes(app: FastifyInstance, deps: OperationsD
       if (!ctx) return;
       const body = DecideBodySchema.safeParse(request.body);
       if (!body.success) return reply.code(400).send({ error: "invalid_approval_decision" });
-      const actorId = body.data.approver ?? ctx.principal.actorId;
-      const result = await store.decideApproval(
-        ctx.project.applicationId,
-        request.params.approvalId,
-        body.data.decision,
-        actorId,
+      return onApprovalDecision(
+        ctx.project.applicationId, request.params.approvalId,
+        body.data.decision, ctx.principal.actorId, reply,
       );
-      if (!result.ok) {
-        if (result.error === "approval_not_found") {
-          return reply.code(404).send({ error: result.error });
-        }
-        return reply.code(409).send({
-          error: result.error,
-          ...(result.status ? { status: result.status } : {}),
-        });
-      }
-      if (body.data.decision === "APPROVE" && onApprovalApproved) {
-        const hooked = await onApprovalApproved(
-          ctx.project.applicationId,
-          result.record,
-          actorId,
-        );
-        if (hooked) return reply.code(hooked.statusCode).send(hooked.body);
-      }
-      return {
-        project: ctx.project,
-        approval: result.record,
-        decision: body.data.decision === "APPROVE" ? "ALLOW" : "BLOCK",
-        productStatus: body.data.decision === "APPROVE" ? "allowed" : "blocked",
-      };
     },
   );
 }
