@@ -70,16 +70,16 @@ export function useMandateDraft({
     };
   }, [onDirtyChange]);
 
-  // Own browser-reload protection when there are unsaved changes.
+  // Own browser-reload protection when standalone (ProjectWorkspace manages it when onDirtyChange is wired).
   useEffect(() => {
-    if (!dirty || typeof window === "undefined") return;
+    if (!dirty || onDirtyChange || typeof window === "undefined") return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  }, [dirty, onDirtyChange]);
 
   return {
     state,

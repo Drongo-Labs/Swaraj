@@ -124,14 +124,12 @@ export function RulesPanel({
 
   return (
     <div className="re-shell" data-project-slug={project.slug}>
-      {/* Status bar: saved draft vs. active gateway enforcement */}
+      {/* Compact enforcement & target strip (ProjectWorkspace already renders project name & dirty badge) */}
       <div className="re-status-bar">
         <div className="re-status-meta">
-          <strong>{project.displayName}</strong>
-          <span className="re-pill mono">{project.applicationId}</span>
           {saveMeta && (
             <span className="re-pill" title={saveMeta.detail}>
-              Target: {saveMeta.targetLabel}
+              Save target: {saveMeta.targetLabel}
             </span>
           )}
           {activeMeta && (
@@ -151,10 +149,7 @@ export function RulesPanel({
                 : ""}
             </span>
           )}
-          {dirty && <span className="re-pill re-pill-warn">Unsaved edits</span>}
-          {!canWrite && (
-            <span className="re-pill">Read-only access</span>
-          )}
+          {!canWrite && <span className="re-pill">Read-only access</span>}
         </div>
         <div className="re-inline-row">
           <button
@@ -167,13 +162,6 @@ export function RulesPanel({
           </button>
         </div>
       </div>
-
-      {/* Save target & active enforcement explanation */}
-      {saveMeta && activeMeta && (
-        <p className="re-hint">
-          {saveMeta.detail} {activeMeta.detail}
-        </p>
-      )}
 
       {/* Recovered local draft banner */}
       {state.recoveredDraft && (
@@ -369,6 +357,7 @@ export function RulesPanel({
               {state.mode === "rules" && state.lastValidMandate ? (
                 <>
                   <MandateHeaderEditor
+                    slug={project.slug}
                     mandate={state.lastValidMandate}
                     disabled={!canWrite}
                     issues={allFieldIssues}

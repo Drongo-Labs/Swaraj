@@ -47,6 +47,12 @@ function setRuleAmount(mandate, ruleId, newAmount) {
 describe("Phase 4: Side-effect-free simulation & pre-publish review", () => {
   it("explains why both Zunno wager cap rules must change for a 7 USDC wager and shows both edits in review", () => {
     const presets = getSimulationPresets("zunno", zunnoMandate);
+    // Zunno must only receive Zunno-relevant presets (no unrelated Spot Trade or Deploy presets).
+    assert.equal(
+      presets.some((p) => p.input.action === "SPOT_TRADE" || p.input.action === "DEPLOY"),
+      false,
+      "Zunno presets should not include unrelated SPOT_TRADE or DEPLOY actions",
+    );
     const sevenUsdcPreset = presets.find((p) => p.id === "zunno_wager_7_usdc");
     assert.ok(sevenUsdcPreset, "expected 7 USDC Zunno wager preset");
 

@@ -245,11 +245,22 @@ export function getSimulationPresets(
   const presets: SimulationPreset[] = [];
 
   const looksLikeZunno =
-    slug === "zunno" ||
-    Boolean(mandate?.rules.some((r) => r.ruleId.includes("wager") || r.ruleId.includes("wild_draw_four")));
+    slug.toLowerCase().includes("zunno") ||
+    Boolean(
+      mandate?.rules.some(
+        (r) =>
+          r.ruleId.includes("wager") ||
+          r.ruleId.includes("wild_draw_four") ||
+          r.predicates.some(
+            (p) =>
+              (p.field === "resource.app" && p.value === "zunno") ||
+              (p.field === "resource.service" && p.value === "zunno_wager"),
+          ),
+      ),
+    );
 
   if (looksLikeZunno) {
-    presets.push(
+    return [
       {
         id: "zunno_wager_7_usdc",
         label: "7 USDC Zunno wager",
@@ -304,14 +315,31 @@ export function getSimulationPresets(
           ],
         },
       },
-    );
+    ];
   }
 
-  presets.push(
-    {
-      id: "generic_spot_trade",
+  // For non-Zunno projects, only include presets matching action types present in the mandate.
+  const actionsPresent = new Set((mandate?.rules ?? []).map((r) => r.action));
+
+  if (actionsPresent.has("PAYMENT") || actionsPresent.size === 0) {
+    presets.push({
+      id: "project_payment",
+      label: "10 USDC Payment",
+      description: `Test a 10 USDC PAYMENT for ${slug || "this project"}.`,
+      input: {
+        ...base,
+        action: "PAYMENT",
+        service: slug || "service",
+        amount: "10000000",
+        currency: "USDC",
+      },
+    });
+  }
+  if (actionsPresent.has("SPOT_TRADE")) {
+    presets.push({
+      id: "project_spot_trade",
       label: "50 USDC Spot Trade",
-      description: "Uniswap v3 swap of 50 USDC with 25 bps slippage.",
+      description: "Test a 50 USDC swap with 25 bps slippage.",
       input: {
         ...base,
         action: "SPOT_TRADE",
@@ -321,18 +349,59 @@ export function getSimulationPresets(
         assetOut: "WETH",
         slippageBps: 25,
       },
-    },
-    {
-      id: "generic_deploy_prod",
+    });
+  }
+  if (actionsPresent.has("APP_ACTION")) {
+    presets.push({
+      id: "project_app_action",
+      label: `${slug || "App"} action`,
+      description: `Test an APP_ACTION targeting ${slug || "this app"}.`,
+      input: {
+        ...base,
+        action: "APP_ACTION",
+        app: slug || "app",
+        actionName: "execute",
+        params: [],
+      },
+    });
+  }
+  if (actionsPresent.has("DEPLOY")) {
+    presets.push({
+      id: "project_deploy_prod",
       label: "Production Deploy",
-      description: "Deploy main branch to production environment.",
+      description: "Test deploying main branch to production.",
       input: {
         ...base,
         action: "DEPLOY",
         environment: "production",
       },
-    },
-  );
+    });
+  }
+  if (actionsPresent.has("DELETE")) {
+    presets.push({
+      id: "project_delete",
+      label: "Hard Delete",
+      description: "Test a DELETE action with hardDelete = true.",
+      input: {
+        ...base,
+        action: "DELETE",
+        hardDelete: true,
+      },
+    });
+  }
+  if (actionsPresent.has("REFUND")) {
+    presets.push({
+      id: "project_refund",
+      label: "5 USDC Refund",
+      description: "Test a 5 USDC REFUND action.",
+      input: {
+        ...base,
+        action: "REFUND",
+        amount: "5000000",
+        currency: "USDC",
+      },
+    });
+  }
 
   return presets;
 }

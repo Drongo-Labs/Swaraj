@@ -73,12 +73,37 @@ export function SimulationPanel({ slug, draftMandate, activeMandate }: Props) {
   const [form, setForm] = useState<SimulationFormInput>(
     () => presets[0]?.input ?? createDefaultSimulationInput(draftMandate, slug),
   );
+  const [userEditedAgent, setUserEditedAgent] = useState(false);
   const [humanAmountError, setHumanAmountError] = useState<string | null>(null);
 
   useEffect(() => {
     setForm(presets[0]?.input ?? createDefaultSimulationInput(draftMandate, slug));
+    setUserEditedAgent(false);
     setHumanAmountError(null);
   }, [slug]);
+
+  // Sync agent & validity timestamp once the mandate loads (without clobbering manual edits).
+  useEffect(() => {
+    if (!draftMandate) return;
+    setForm((prev) => {
+      const nextAgent =
+        !userEditedAgent && draftMandate.agent && draftMandate.agent !== "*"
+          ? draftMandate.agent
+          : prev.agent;
+      const inWindow =
+        prev.timestamp >= draftMandate.validFrom &&
+        prev.timestamp < draftMandate.validUntil;
+      const nextTimestamp =
+        !inWindow && draftMandate.validUntil > draftMandate.validFrom
+          ? Math.floor(
+              draftMandate.validFrom +
+                (draftMandate.validUntil - draftMandate.validFrom) / 4,
+            )
+          : prev.timestamp;
+      if (nextAgent === prev.agent && nextTimestamp === prev.timestamp) return prev;
+      return { ...prev, agent: nextAgent, timestamp: nextTimestamp };
+    });
+  }, [draftMandate?.agent, draftMandate?.validFrom, draftMandate?.validUntil, userEditedAgent]);
 
   const result = useMemo(() => {
     if (!draftMandate) return null;
@@ -143,7 +168,10 @@ export function SimulationPanel({ slug, draftMandate, activeMandate }: Props) {
           <input
             type="text"
             value={form.agent}
-            onChange={(e) => setForm({ ...form, agent: e.target.value })}
+            onChange={(e) => {
+              setUserEditedAgent(true);
+              setForm({ ...form, agent: e.target.value });
+            }}
           />
         </label>
 

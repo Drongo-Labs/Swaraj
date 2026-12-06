@@ -1635,3 +1635,28 @@ button.ghost {
     animation: none !important;
   }
 }
+
+/* Light theme polish across shared workspace & panels */
+:root[data-theme="light"] .workspace-chrome,
+:root[data-theme="light"] .panel,
+:root[data-theme="light"] .card,
+:root[data-theme="light"] .meta-grid > div {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .btn-ghost,
+:root[data-theme="light"] .tab {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .tab.active {
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-color: var(--brand);
+}
+
+:root[data-theme="light"] .brand-logo {
+  filter: invert(1) hue-rotate(180deg);
+}

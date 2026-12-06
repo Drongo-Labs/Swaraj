@@ -53,8 +53,24 @@ export function RuleListPanel({
     rules: MandateRule[];
     collisions: string[];
   } | null>(null);
+  const [showAllDomains, setShowAllDomains] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isGameProject = useMemo(
+    () =>
+      slug.toLowerCase().includes("zunno") ||
+      slug.toLowerCase().includes("zolo") ||
+      mandate.rules.some(
+        (r) => r.ruleId.includes("wager") || r.ruleId.includes("wild_draw_four"),
+      ),
+    [slug, mandate.rules],
+  );
+
+  const visibleTemplates = useMemo(() => {
+    if (showAllDomains || !isGameProject) return RULE_TEMPLATES;
+    return RULE_TEMPLATES.filter((t) => t.domain === "Zunno / Games");
+  }, [showAllDomains, isGameProject]);
 
   const filteredRules = useMemo(
     () => filterRules(mandate.rules, filter),
@@ -215,9 +231,24 @@ export function RuleListPanel({
 
       {/* Domain templates */}
       <details className="re-templates">
-        <summary>Domain templates ({RULE_TEMPLATES.length})</summary>
+        <summary>
+          Rule templates ({visibleTemplates.length}
+          {isGameProject && !showAllDomains ? " for this project" : ""})
+        </summary>
+        {isGameProject && (
+          <div className="re-inline-row" style={{ marginTop: "0.6rem" }}>
+            <label className="re-checkbox">
+              <input
+                type="checkbox"
+                checked={showAllDomains}
+                onChange={(e) => setShowAllDomains(e.target.checked)}
+              />
+              <span>Show templates for other domains (trading, ops)</span>
+            </label>
+          </div>
+        )}
         <div className="re-template-grid">
-          {RULE_TEMPLATES.map((tpl) => (
+          {visibleTemplates.map((tpl) => (
             <div key={tpl.id} className="re-template-card">
               <span className="re-hint">{tpl.domain}</span>
               <strong>{tpl.label}</strong>
