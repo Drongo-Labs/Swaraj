@@ -92,6 +92,11 @@ import {
   resolveExamplesRoot,
   writeProjectMandate,
 } from "./projects.js";
+import {
+  createOperationsStore,
+  registerOperationsRoutes,
+  type ApprovalRecord,
+} from "./dashboard/operations.js";
 
 import { createDashboardAccess, type DashboardMode } from "./dashboard/access.js";
 import { activeMandate, createMandateStore, mandateHash, publishMandate, RevisionConflict } from "./dashboard/mandate-store.js";
@@ -148,23 +153,13 @@ type StoredPolicy = {
   policyHash: string;
 };
 
-type ApprovalRecord = {
-  approvalId: string;
-  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "STALE";
-  revision: number;
-  action: unknown;
-  mandateHash: string;
-  matchedRuleIds: string[];
-  requestedAt: number;
-  decidedBy?: string;
-  decidedAt?: number;
-};
-
 const LEGACY_MANDATE_WRITES = new Set([
   "POST /v1/applications/:applicationId/mandates",
   "PUT /v1/projects/:slug/mandate",
   "POST /v1/projects/:slug/activate",
 ]);
+const activityIdFor = (key: string) => `activity_${createHash("sha256").update(key).digest("hex").slice(0, 48)}`;
+
 const APPROVAL_DECISION_ROUTE = "/v1/applications/:applicationId/approvals/:approvalId/decision";
 /** Routes that change what the agent may do. Once an approver token is set
  * they take only that owner token, so the agent's own token cannot rewrite
@@ -278,6 +273,16 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
   const proveContexts = new Map<string, ProveContext>();
   const auditLog: AuditEntry[] = [];
   const activityLog: ActivityItem[] = [];
+  const operationsStore = createOperationsStore(pool);
+  const recordActivity = async (item: ActivityItem) => {
+    activityLog.push(item);
+    try {
+      await operationsStore.appendActivity({ ...item, at: item.at * 1000 });
+    } catch (error) {
+      // A feed write failure cannot reverse a gateway decision or execution.
+      app.log.error(error);
+    }
+  };
 
   const demoDefinition =
     pipelineMode === "base" ? demoPolicyForEnv() : ({ ...DEMO_POLICY } as Record<string, unknown>);
@@ -669,7 +674,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
           return { status: "NON_PROVABLE" as const, reasonCode: "NOT_RECORDED" };
         });
         const activity: ActivityItem = {
-          id: `activity_${actionRequest.idempotencyKey}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64),
+          id: activityIdFor(actionRequest.idempotencyKey),
           at,
           applicationId,
           action: actionRequest.action,
@@ -680,7 +685,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
           ...(result.policyHash ? { policyHash: result.policyHash } : {}),
           decisionReceipt: decisionReceipt as Record<string, unknown>,
         };
-        activityLog.push(activity);
+        await recordActivity(activity);
         return reply.code(200).send({
           decision: "BLOCK",
           violations: result.violations,
@@ -698,7 +703,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
         return { status: "NOT_PROVABLE" as const, reason: "proof inputs could not be recorded" };
       });
       const activity: ActivityItem = {
-        id: `activity_${actionRequest.idempotencyKey}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64),
+        id: activityIdFor(actionRequest.idempotencyKey),
         at,
         applicationId,
         action: actionRequest.action,
@@ -711,7 +716,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
         ...(result.intentHash ? { intentHash: result.intentHash } : {}),
         ...(result.policyHash ? { policyHash: result.policyHash } : {}),
       };
-      activityLog.push(activity);
+      await recordActivity(activity);
       return reply.code(200).send({
         decision: "ALLOW",
         receiptId: result.receiptId,
@@ -764,6 +769,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
     matchedRuleIds: string[];
     reason: string;
     approvedBy?: string;
+    approval?: ApprovalRecord;
     log: { error: (message: unknown) => void };
     reply: FastifyReply;
   }) => {
@@ -808,6 +814,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
           }
           return reply.code(200).send({
             decision: "ALLOW",
+            ...(ctx.approval ? { approval: ctx.approval } : {}),
             productStatus: productStatusFromReceipt(replay.state),
             status: replay.state,
             replayed: true,
@@ -923,7 +930,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       : "NOT_EXECUTABLE";
     const productStatus = productStatusFromDecision("ALLOW", engineStatus);
     const activity: ActivityItem = {
-      id: `activity_${action.idempotencyKey}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64),
+      id: activityIdFor(action.idempotencyKey),
       at,
       applicationId,
       action: action.action,
@@ -935,10 +942,11 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       policyHash,
       ...(proofReceipt ? { receiptId: proofReceipt.id } : {}),
     };
-    activityLog.push(activity);
+    await recordActivity(activity);
     return reply.code(200).send({
       decision: "ALLOW",
       ...(approvedBy !== undefined ? { approvedBy } : {}),
+      ...(ctx.approval ? { approval: ctx.approval } : {}),
       productStatus,
       mandate: { reason, matchedPermitRuleIds: matchedRuleIds },
       status: engineStatus,
@@ -989,14 +997,6 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
     return policyHash;
   };
 
-  // ponytail: approvals reuse the versioned policy store, one row per approval;
-  // give them a table when they need listing or querying.
-  const approvalKey = (approvalId: string) => `approval_${approvalId}`;
-  const saveApproval = (applicationId: string, record: ApprovalRecord) =>
-    saveActiveDefinition(applicationId, approvalKey(record.approvalId), record.revision, record);
-  const loadApproval = async (applicationId: string, approvalId: string) =>
-    (await loadActivePolicy(applicationId, approvalKey(approvalId))) as ApprovalRecord | undefined;
-
   app.get<{ Params: { applicationId: string; approvalId: string } }>(
     "/v1/applications/:applicationId/approvals/:approvalId",
     async (request, reply) => {
@@ -1004,7 +1004,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       if (!Identifier.safeParse(applicationId).success || !Identifier.safeParse(approvalId).success) {
         return reply.code(400).send({ error: "invalid_approval_id" });
       }
-      const record = await loadApproval(applicationId, approvalId);
+      const record = await operationsStore.getApproval(applicationId, approvalId);
       if (!record) return reply.code(404).send({ error: "approval_not_found" });
       return record;
     },
@@ -1203,7 +1203,78 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
     },
   );
 
-  /** A person's decision. Needs the approver token: the agent's token cannot reach this route. */
+  async function decideGatewayApproval(
+    applicationId: string, approvalId: string, decision: "APPROVE" | "REJECT", actorId: string, reply: FastifyReply,
+  ) {
+    const record = await operationsStore.getApproval(applicationId, approvalId);
+    if (!record) return reply.code(404).send({ error: "approval_not_found" });
+    if (record.status !== "PENDING") {
+      return reply.code(409).send({ error: "approval_already_decided", status: record.status });
+    }
+    const alreadyDecided = () => reply.code(409).send({ error: "approval_already_decided" });
+    const close = (status: Exclude<ApprovalRecord["status"], "PENDING">) =>
+      operationsStore.closeApproval(applicationId, approvalId, status, actorId, Date.now());
+
+    if (decision === "REJECT") {
+      const approval = await close("REJECTED");
+      if (!approval) return alreadyDecided();
+      return reply.code(200).send({ decision: "BLOCK", productStatus: "blocked", approvalId, status: "REJECTED", approval });
+    }
+
+    const action = UnifiedActionSchema.parse(record.action);
+    if (Date.now() >= action.expiry) {
+      if (!await close("EXPIRED")) return alreadyDecided();
+      return reply.code(409).send({ error: "approval_expired" });
+    }
+    const active = await mandateStore.run(applicationId, activeMandate);
+    const mandate = AgentMandateSchema.safeParse(active?.mandate);
+    const current = mandate.success ? evaluateParsedMandate(mandate.data, action) : undefined;
+    if (!active || !mandate.success || active.policyHash !== record.mandateHash ||
+        current?.decision !== "NEEDS_APPROVAL" || Date.now() >= mandate.data.validUntil) {
+      if (!await close("STALE")) return alreadyDecided();
+      return reply.code(409).send({ error: "mandate_changed" });
+    }
+
+    const gateFailure = !(await z3Confirms(mandate.data, action))
+      ? "ENGINE_DISAGREEMENT" : await mandateGateFailure(applicationId, mandate.data, action);
+    if (gateFailure !== undefined) {
+      if (!await close("STALE")) return alreadyDecided();
+      return reply.code(409).send({ error: "gate_failed", reason: gateFailure });
+    }
+    // The Base pipeline currently executes only actions its gateway evaluates as ALLOW.
+    if (action.action === "SPOT_TRADE" && isBaseSpotVenue(action.resource.venue)) {
+      return reply.code(409).send({ error: "approval_unsupported_for_venue" });
+    }
+
+    // Serialize the final policy check with publishing, then release the lock before settlement.
+    const approval = await mandateStore.run(applicationId, async (tx, client) => {
+      const latest = await activeMandate(tx);
+      const now = Date.now();
+      const status = now >= action.expiry ? "EXPIRED"
+        : latest?.policyHash !== record.mandateHash || now >= mandate.data.validUntil ? "STALE"
+        : "APPROVED";
+      return operationsStore.closeApproval(applicationId, approvalId, status, actorId, now, client);
+    });
+    if (!approval) return alreadyDecided();
+    if (approval.status !== "APPROVED") {
+      return reply.code(409).send({ error: approval.status === "EXPIRED" ? "approval_expired" : "mandate_changed" });
+    }
+    return settleAllowed({
+      applicationId,
+      action,
+      wireAction: record.action,
+      mandateDefinition: active.mandate,
+      mandateVersion: mandate.data.version,
+      decision: "NEEDS_APPROVAL",
+      matchedRuleIds: current.matchedRuleIds,
+      reason: current.reason,
+      approvedBy: actorId,
+      approval,
+      log: reply.request.log,
+      reply,
+    });
+  }
+
   app.post<{ Params: { applicationId: string; approvalId: string } }>(
     APPROVAL_DECISION_ROUTE,
     async (request, reply) => {
@@ -1212,73 +1283,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       if (!Identifier.safeParse(applicationId).success || !Identifier.safeParse(approvalId).success || !body.success) {
         return reply.code(400).send({ error: "invalid_approval_decision" });
       }
-      const record = await loadApproval(applicationId, approvalId);
-      if (!record) return reply.code(404).send({ error: "approval_not_found" });
-      if (record.status !== "PENDING") {
-        return reply.code(409).send({ error: "approval_already_decided", status: record.status });
-      }
-      const close = async (status: ApprovalRecord["status"]) => {
-        await saveApproval(applicationId, {
-          ...record,
-          status,
-          revision: record.revision + 1,
-          decidedBy: body.data.approver,
-          decidedAt: Date.now(),
-        });
-      };
-      if (body.data.decision === "REJECT") {
-        await close("REJECTED");
-        return reply.code(200).send({ decision: "BLOCK", productStatus: "blocked", approvalId, status: "REJECTED" });
-      }
-
-      const action = UnifiedActionSchema.parse(record.action);
-      if (Date.now() >= action.expiry) {
-        await close("EXPIRED");
-        return reply.code(409).send({ error: "approval_expired" });
-      }
-      // The approval covers the mandate it was requested under, never a later one.
-      const mandateDefinition = await loadActivePolicy(applicationId, MANDATE_POLICY_ID);
-      const mandate = AgentMandateSchema.safeParse(mandateDefinition);
-      const current = mandate.success ? evaluateParsedMandate(mandate.data, action) : undefined;
-      if (
-        !mandate.success ||
-        !current ||
-        hashObject(ObjectType.POLICY_PROFILE, mandateDefinition) !== record.mandateHash ||
-        current.decision !== "NEEDS_APPROVAL" ||
-        // The window was checked against the request time; it must still be open now.
-        Date.now() >= mandate.data.validUntil
-      ) {
-        await close("STALE");
-        return reply.code(409).send({ error: "mandate_changed" });
-      }
-      // The human approves the decision, not the engines: Z3 must still confirm it.
-      if (!(await z3Confirms(mandate.data, action))) {
-        await close("STALE");
-        return reply.code(409).send({ error: "gate_failed", reason: "ENGINE_DISAGREEMENT" });
-      }
-      const gateFailure = await mandateGateFailure(applicationId, mandate.data, action);
-      if (gateFailure !== undefined) {
-        await close("STALE");
-        return reply.code(409).send({ error: "gate_failed", reason: gateFailure });
-      }
-      // ponytail: the Base pipeline re-gates on ALLOW only, so it cannot run an approved action yet.
-      if (action.action === "SPOT_TRADE" && isBaseSpotVenue(action.resource.venue)) {
-        return reply.code(409).send({ error: "approval_unsupported_for_venue" });
-      }
-      await close("APPROVED");
-      return settleAllowed({
-        applicationId,
-        action,
-        wireAction: record.action,
-        mandateDefinition,
-        mandateVersion: mandate.data.version,
-        decision: "NEEDS_APPROVAL",
-        matchedRuleIds: current.matchedRuleIds,
-        reason: current.reason,
-        approvedBy: body.data.approver,
-        log: request.log,
-        reply,
-      });
+      return decideGatewayApproval(applicationId, approvalId, body.data.decision, body.data.approver, reply);
     },
   );
 
@@ -1456,20 +1461,20 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
 
       if (evaluated.decision === "NEEDS_APPROVAL") {
         const approvalId = `appr_${intentHash.slice(2, 34)}`;
-        const existing = await loadApproval(applicationId, approvalId);
-        const record: ApprovalRecord = existing ?? {
+        const record = await operationsStore.upsertApproval({
           approvalId,
+          applicationId,
           status: "PENDING",
           revision: 1,
           action: (request.body as { action?: unknown })?.action,
           mandateHash: policyHash,
           matchedRuleIds: evaluated.matchedRuleIds,
           requestedAt: Date.now(),
-        };
-        if (!existing) await saveApproval(applicationId, record);
+          expiresAt: action.expiry,
+        });
         const productStatus = productStatusFromDecision("NEEDS_APPROVAL");
-        activityLog.push({
-          id: `activity_${action.idempotencyKey}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64),
+        if (record.status === "PENDING") await recordActivity({
+          id: activityIdFor(action.idempotencyKey),
           at,
           applicationId,
           action: action.action,
@@ -1581,7 +1586,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
         }
         const productStatus = productStatusFromDecision("BLOCK");
         const activity: ActivityItem = {
-          id: `activity_${action.idempotencyKey}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64),
+          id: activityIdFor(action.idempotencyKey),
           at,
           applicationId,
           action: action.action,
@@ -1593,7 +1598,7 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
           productStatus,
           decisionReceipt: decisionReceipt as Record<string, unknown>,
         };
-        activityLog.push(activity);
+        await recordActivity(activity);
         return reply.code(200).send({
           decision: "BLOCK",
           productStatus,
@@ -1994,6 +1999,22 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
       };
     });
     if (result && !reply.sent) return reply.code(201).send(result);
+  });
+
+  registerOperationsRoutes(app, {
+    store: operationsStore,
+    authorizeProject: dashboardAccess.authorizeProject,
+    canDecide: (actorId, applicationId) => dashboardAccess.canAccess(actorId, applicationId, "owner"),
+    onApprovalDecision: decideGatewayApproval,
+    resolveProject: async (slug) => {
+      const project = await getProject(examplesRoot, slug);
+      if (!project) return null;
+      return {
+        slug: project.slug,
+        applicationId: project.applicationId,
+        displayName: project.displayName,
+      };
+    },
   });
 
   return app;

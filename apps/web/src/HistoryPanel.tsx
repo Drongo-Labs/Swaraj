@@ -137,7 +137,7 @@ function ProjectHistory({ project, initialHash }: { project: Project; initialHas
         <div className="history-empty">
           <h3>No published revisions yet</h3>
           <p className="muted">Publish a mandate from the project’s rules page to start its revision history.</p>
-          {page.canRestore && <a className="cta" href={`/?project=${encodeURIComponent(project.slug)}`}>Open project rules</a>}
+          {page.canRestore && <a className="cta" href={`/projects/${encodeURIComponent(project.slug)}/rules`}>Open project rules</a>}
         </div>
       )}
       {(!!page?.items.length || selected) && <div className="history-columns">

@@ -1,6 +1,6 @@
 #!/bin/sh
 # All-in-one entrypoint: starts an embedded Postgres (unless DATABASE_URL is
-# provided externally), applies migrations, then runs the API.
+# provided externally), then runs the API, which applies migrations.
 set -e
 
 PGDATA="${PGDATA:-/var/lib/postgresql/data}"
@@ -18,10 +18,6 @@ if [ -z "$DATABASE_URL" ]; then
   trap 'su postgres -c "/usr/lib/postgresql/15/bin/pg_ctl -D '$PGDATA' -m fast stop" >/dev/null 2>&1 || true' EXIT INT TERM
 
   /usr/lib/postgresql/15/bin/createdb -h 127.0.0.1 -p 5432 -U "$PGUSER" "$PGDB" 2>/dev/null || true
-  echo "[entrypoint] applying migrations"
-  for f in $(ls /srv/migrations/*.sql | sort); do
-    /usr/lib/postgresql/15/bin/psql -h 127.0.0.1 -p 5432 -U "$PGUSER" -d "$PGDB" -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null
-  done
   export DATABASE_URL="postgresql://${PGUSER}@127.0.0.1:5432/${PGDB}"
   echo "[entrypoint] embedded postgres ready at $DATABASE_URL"
 else

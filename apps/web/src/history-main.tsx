@@ -58,6 +58,9 @@ function HistoryPage() {
   }
 
   const project = projects?.find((item) => item.slug === slug);
+  const returnTo = new URLSearchParams(window.location.search).get("returnTo");
+  const workspacePath = returnTo?.startsWith("/projects/") || returnTo === "/projects" ? returnTo :
+    project ? `/projects/${encodeURIComponent(project.slug)}/rules` : "/projects";
   return (
     <div className="shell">
       <div className="atmosphere" aria-hidden="true" />
@@ -67,7 +70,7 @@ function HistoryPage() {
           <span className="brand-sub">Dashboard</span>
         </a>
         <div className="topbar-meta">
-          <a className="btn-ghost" href={project ? `/?project=${encodeURIComponent(project.slug)}` : "/"}>Open dashboard</a>
+          <a className="btn-ghost" href={workspacePath}>Open dashboard</a>
           {session?.mode === "shared" && <button className="btn-ghost" type="button" onClick={() => void signOut()}>Sign out</button>}
         </div>
       </header>

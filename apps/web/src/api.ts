@@ -290,3 +290,108 @@ export const restoreMandateRevision = (slug: string, hash: string, expectedActiv
   api<MandateWorkspace>(mandatePath(slug) + `/revisions/${encodeURIComponent(hash)}/restore`, {
     method: "POST", body: JSON.stringify({ expectedActiveHash }),
   });
+
+/** Person 3 — dashboard operations (activity + approvals). */
+export type DashboardProject = {
+  slug: string;
+  applicationId: string;
+  displayName: string;
+};
+
+export type DashboardActivityItem = ActivityItem & {
+  applicationId?: string;
+  approvalId?: string;
+};
+
+export type DashboardApproval = {
+  approvalId: string;
+  applicationId: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "STALE";
+  revision: number;
+  action: unknown;
+  mandateHash: string;
+  matchedRuleIds: string[];
+  requestedAt: number;
+  decidedBy?: string;
+  decidedAt?: number;
+  expiresAt?: number;
+};
+
+export type ActivityListQuery = {
+  decision?: "ALLOW" | "BLOCK" | "NEEDS_APPROVAL";
+  action?: string;
+  proofStatus?: string;
+  from?: number;
+  to?: number;
+  cursor?: string;
+  limit?: number;
+};
+
+function activityQuery(query: ActivityListQuery = {}): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === "") continue;
+    params.set(key, String(value));
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export const listDashboardActivity = (slug: string, query: ActivityListQuery = {}) =>
+  api<{ project: DashboardProject; items: DashboardActivityItem[]; nextCursor: string | null }>(
+    `/v1/dashboard/projects/${encodeURIComponent(slug)}/activity${activityQuery(query)}`,
+  );
+
+export const getDashboardActivity = (slug: string, activityId: string) =>
+  api<{ project: DashboardProject; item: DashboardActivityItem }>(
+    `/v1/dashboard/projects/${encodeURIComponent(slug)}/activity/${encodeURIComponent(activityId)}`,
+  );
+
+export const listDashboardApprovals = (slug: string, status: "OPEN" | DashboardApproval["status"] = "OPEN") =>
+  api<{ project: DashboardProject; items: DashboardApproval[]; pendingCount: number; canDecide: boolean }>(
+    `/v1/dashboard/projects/${encodeURIComponent(slug)}/approvals?status=${encodeURIComponent(status)}`,
+  );
+
+export const getDashboardApproval = (slug: string, approvalId: string) =>
+  api<{ project: DashboardProject; approval: DashboardApproval }>(
+    `/v1/dashboard/projects/${encodeURIComponent(slug)}/approvals/${encodeURIComponent(approvalId)}`,
+  );
+
+export const decideDashboardApproval = (
+  slug: string,
+  approvalId: string,
+  body: { decision: "APPROVE" | "REJECT" },
+) =>
+  api<{
+    approval: DashboardApproval;
+    decision: "ALLOW" | "BLOCK";
+    productStatus: string;
+  }>(`/v1/dashboard/projects/${encodeURIComponent(slug)}/approvals/${encodeURIComponent(approvalId)}/decision`, {
+    method: "POST",
+    headers: asOwner,
+    body: JSON.stringify(body),
+  });
+
+export type WorkspaceSection = "rules" | "history" | "activity" | "approvals" | "settings";
+
+export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
+  "rules",
+  "history",
+  "activity",
+  "approvals",
+  "settings",
+];
+
+export function parseWorkspacePath(pathname: string): {
+  slug: string | null;
+  section: WorkspaceSection | null;
+} {
+  const match = pathname.match(/^\/projects\/([^/]+)(?:\/([^/]+))?\/?$/);
+  if (!match) return { slug: null, section: null };
+  const slug = decodeURIComponent(match[1]!);
+  const sectionRaw = match[2] ? decodeURIComponent(match[2]) : "rules";
+  const section = WORKSPACE_SECTIONS.includes(sectionRaw as WorkspaceSection)
+    ? (sectionRaw as WorkspaceSection)
+    : null;
+  return { slug, section };
+}

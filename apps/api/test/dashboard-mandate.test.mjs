@@ -97,11 +97,11 @@ test("local browser lifecycle enforces reviewed snapshots and leaves immutable h
   assert.equal((await request("GET", `${url}/revisions?beforeVersion=${restored.active.version}`)).json().items.length, 2);
 });
 
-function onlyOneWinner(responses) {
+function onlyOneWinner(responses, conflict = "revision_conflict") {
   const successful = responses.filter((response) => response.statusCode === 200);
   assert.equal(successful.length, 1, responses.map((response) => [response.statusCode, response.body]).slice(0, 3).flat().join(" "));
   assert.ok(responses.every((response) => response.statusCode === 200 ||
-    (response.statusCode === 409 && response.json().error === "revision_conflict")));
+    (response.statusCode === 409 && response.json().error === conflict)));
   return successful[0].json();
 }
 
@@ -184,7 +184,56 @@ test("shared sessions enforce roles and publication serializes across API instan
   ), /immutable/);
   const restore = await afterRestart("POST", `${url}/revisions/${live.policyHash}/restore`, { expectedActiveHash: live.policyHash });
   assert.equal(restore.statusCode, 200);
-  assert.equal(restore.json().active.version, live.version + 1);
+  const restored = restore.json();
+  assert.equal(restored.active.version, live.version + 1);
+  const reviewRules = {
+    ...restored.draft.mandate,
+    rules: [
+      { ruleId: "permit_draw", effect: "PERMIT", action: "APP_ACTION", predicates: [] },
+      { ruleId: "review_draw", effect: "REQUIRE_APPROVAL", action: "APP_ACTION", predicates: [] },
+    ],
+  };
+  const reviewDraft = await afterRestart("PUT", url, {
+    mandate: reviewRules, expectedDraftRevision: restored.draft.revision,
+  });
+  assert.equal(reviewDraft.statusCode, 200);
+  const reviewLive = await afterRestart("POST", url + "/publish", {
+    draftRevision: reviewDraft.json().draft.revision, expectedActiveHash: restored.active.policyHash,
+  });
+  assert.equal(reviewLive.statusCode, 200);
+
+  const now = Date.now();
+  const intentId = `review_${randomUUID()}`;
+  const applicationPath = `/v1/applications/${fixtureData.applicationId}`;
+  const agentAfterRestart = fetchFrom(restarted, { authorization: `Bearer ${agentToken}` });
+  const action = {
+    intentId, idempotencyKey: intentId, agent: "agent:review",
+    action: "APP_ACTION", resource: { app: "zunno", target: "zunno" },
+    context: { name: "draw_card", params: { onTurn: true } },
+    policyHash: reviewLive.json().active.policyHash, timestamp: now, expiry: now + 60_000,
+    signature: "0x" + "00".repeat(65),
+  };
+  const pending = await agentAfterRestart("POST", applicationPath + "/unified-actions", { action });
+  assert.equal(pending.statusCode, 202, pending.body);
+  const approvalId = pending.json().approvalId;
+  const inbox = "/v1/dashboard/projects/zunno/approvals";
+  const pendingItem = (await afterRestart("GET", inbox)).json().items[0];
+  assert.equal(pendingItem.approvalId, approvalId);
+  assert.equal(pendingItem.expiresAt, action.expiry);
+  const anotherInstance = await start();
+  const secondOwner = fetchFrom(anotherInstance, { cookie: alice, origin: sharedOrigin });
+  const reader = fetchFrom(anotherInstance, { cookie: bob, origin: sharedOrigin });
+  assert.equal((await reader("GET", inbox)).json().canDecide, false);
+  const decisionPath = `${inbox}/${approvalId}/decision`;
+  assert.equal((await reader("POST", decisionPath, { decision: "APPROVE" })).statusCode, 403);
+  const decided = onlyOneWinner(await Promise.all(
+    [afterRestart, secondOwner].map((client) => client("POST", decisionPath, { decision: "APPROVE", approver: "spoofed" })),
+  ), "approval_already_decided");
+  assert.equal(decided.approval.decidedBy, "alice");
+  assert.ok(decided.receiptId);
+  assert.equal((await agentAfterRestart("GET", applicationPath + "/approvals/" + approvalId)).json().status, "APPROVED");
+  const activity = await afterRestart("GET", `/v1/dashboard/projects/zunno/activity?from=${now - 1000}`);
+  assert.equal(activity.json().items[0].receiptId, decided.receiptId);
   assert.equal((await afterRestart("DELETE", session)).statusCode, 204);
   assert.equal((await afterRestart("GET", url)).statusCode, 401);
 });
