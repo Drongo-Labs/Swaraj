@@ -35,3 +35,27 @@ test("embedded gateway: wager in-cap ALLOW; over-cap BLOCK names forbid_wager_ov
   assert.equal(over.outcome, "BLOCK");
   assert.ok(over.violatedRuleIds.includes("forbid_wager_over_cap"), JSON.stringify(over));
 });
+
+test("live startup uses a published mandate and writes only when the gateway returns 404", async () => {
+  const { registerZunnoMandate } = await import("../src/swaraj/gateway.js");
+  const env = { ZUNNO_GATEWAY: "live", SWARAJ_DEV_TOKEN: "test-agent-token-at-least-32-characters" };
+  const result = { mandateId: "dashboard_mandate", policyHash };
+  const methods: string[] = [];
+  const active = await registerZunnoMandate(config, env, async (_url, init) => {
+    methods.push(init?.method ?? "GET");
+    return Response.json({ mandate: { mandateId: result.mandateId }, policyHash });
+  });
+  assert.deepEqual(active, result);
+  assert.deepEqual(methods, ["GET"]);
+
+  methods.length = 0;
+  const bootstrapped = await registerZunnoMandate(config, env, async (_url, init) => {
+    methods.push(init?.method ?? "GET");
+    return init?.method === "POST"
+      ? Response.json({ ...result, version: 1, ruleCount: 8 }, { status: 201 })
+      : Response.json({ error: "mandate_not_found" }, { status: 404 });
+  });
+  assert.deepEqual(bootstrapped, result);
+  assert.deepEqual(methods, ["GET", "POST"]);
+  await assert.rejects(registerZunnoMandate(config, env, async () => new Response(null, { status: 401 })), /HTTP 401/);
+});

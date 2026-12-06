@@ -50,6 +50,7 @@ export {
   getActivePolicy,
   getAuthorizationDecision,
   upsertActivePolicy,
+  writeActivePolicy,
   type ActivePolicyRecord,
   type AuthorizationDecisionRow,
   type DecisionProofJob,

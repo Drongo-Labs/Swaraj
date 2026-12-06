@@ -15,7 +15,7 @@ export interface ActivePolicyRecord {
   policyHash: string;
 }
 
-export async function ensureApplication(pool: pg.Pool, id: string, name: string): Promise<void> {
+export async function ensureApplication(pool: pg.Pool | pg.PoolClient, id: string, name: string): Promise<void> {
   await pool.query(
     "INSERT INTO runtime_applications (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
     [id, name],
@@ -29,22 +29,9 @@ export async function upsertActivePolicy(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      `UPDATE runtime_policies SET status = 'RETIRED'
-       WHERE application_id = $1 AND id = $2 AND status = 'ACTIVE' AND version <> $3`,
-      [policy.applicationId, policy.policyId, policy.version],
-    );
-    const result = await client.query(
-      `INSERT INTO runtime_policies
-         (application_id, id, version, action_type, status, definition, policy_hash)
-       VALUES ($1, $2, $3, 'SPOT_TRADE', 'ACTIVE', $4::jsonb, $5)
-       ON CONFLICT (application_id, id, version) DO UPDATE
-         SET status = 'ACTIVE', definition = EXCLUDED.definition, policy_hash = EXCLUDED.policy_hash
-       RETURNING application_id, id, version, status, definition, policy_hash`,
-      [policy.applicationId, policy.policyId, policy.version, JSON.stringify(policy.definition), policy.policyHash],
-    );
+    const result = await writeActivePolicy(client, policy);
     await client.query("COMMIT");
-    return policyFromRow(result.rows[0] as Record<string, unknown>);
+    return result;
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -53,8 +40,30 @@ export async function upsertActivePolicy(
   }
 }
 
+/** Caller owns the transaction and any policy-specific lock. */
+export async function writeActivePolicy(
+  client: pg.PoolClient,
+  policy: Omit<ActivePolicyRecord, "status"> & { status?: ActivePolicyRecord["status"] },
+): Promise<ActivePolicyRecord> {
+  await client.query(
+    `UPDATE runtime_policies SET status = 'RETIRED'
+     WHERE application_id = $1 AND id = $2 AND status = 'ACTIVE' AND version <> $3`,
+    [policy.applicationId, policy.policyId, policy.version],
+  );
+  const result = await client.query(
+    `INSERT INTO runtime_policies
+       (application_id, id, version, action_type, status, definition, policy_hash)
+     VALUES ($1, $2, $3, 'SPOT_TRADE', 'ACTIVE', $4::jsonb, $5)
+     ON CONFLICT (application_id, id, version) DO UPDATE
+       SET status = 'ACTIVE', definition = EXCLUDED.definition, policy_hash = EXCLUDED.policy_hash
+     RETURNING application_id, id, version, status, definition, policy_hash`,
+    [policy.applicationId, policy.policyId, policy.version, JSON.stringify(policy.definition), policy.policyHash],
+  );
+  return policyFromRow(result.rows[0] as Record<string, unknown>);
+}
+
 export async function getActivePolicy(
-  pool: pg.Pool,
+  pool: pg.Pool | pg.PoolClient,
   applicationId: string,
   policyId: string,
 ): Promise<ActivePolicyRecord | undefined> {

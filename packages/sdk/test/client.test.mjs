@@ -172,11 +172,15 @@ test("timeoutMs applies even when a caller signal is passed", async () => {
     (_url, init) =>
       new Promise((_resolve, reject) => {
         // Keep the event loop alive like a real in-flight socket (Node 22 AbortSignal.timeout is unref'd).
-        const timer = setTimeout(() => {}, 5_000);
-        init.signal.addEventListener("abort", () => {
-          clearTimeout(timer);
-          reject(init.signal.reason);
-        });
+        const keepAlive = setTimeout(() => reject(new Error("request did not abort")), 500);
+        init.signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(keepAlive);
+            reject(init.signal.reason);
+          },
+          { once: true },
+        );
       }),
   );
   const started = Date.now();

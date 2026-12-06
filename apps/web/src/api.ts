@@ -1,30 +1,27 @@
-const API = import.meta.env.VITE_SWARAJ_URL ?? "";
-const TOKEN =
-  import.meta.env.VITE_SWARAJ_DEV_TOKEN ?? "development-test-token-at-least-32-characters";
-/** Policy changes need the owner token once the API has an approver token set. */
-const OWNER_TOKEN = import.meta.env.VITE_SWARAJ_APPROVER_TOKEN || TOKEN;
-export const asOwner = { authorization: `Bearer ${OWNER_TOKEN}` };
+// Browser requests use the same-origin API proxy and a server-issued session.
 export const APP_ID = import.meta.env.VITE_SWARAJ_APPLICATION_ID ?? "app_demo";
+// The legacy Owner view still passes this while it migrates to the project shell.
+export const asOwner = {};
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, public readonly detail: unknown) {
+    super(detail && typeof detail === "object" && "error" in detail
+      ? String(detail.error)
+      : `Request failed (${status})`);
+  }
+}
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API}${path}`, {
-    ...init,
-    headers: {
-      authorization: `Bearer ${TOKEN}`,
-      accept: "application/json",
-      ...(init?.body ? { "content-type": "application/json" } : {}),
-      ...init?.headers,
-    },
-  });
+  const headers = new Headers(init?.headers);
+  headers.set("x-swaraj-dashboard", "1");
+  headers.set("accept", "application/json");
+  if (init?.body) headers.set("content-type", "application/json");
+  const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
   if (!response.ok) {
-    let detail = "";
-    try {
-      detail = await response.text();
-    } catch {
-      detail = "";
-    }
-    throw new Error(detail || `Request failed (${response.status})`);
+    const detail: unknown = await response.json().catch(() => null);
+    throw new ApiError(response.status, detail);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -231,37 +228,170 @@ export type AgentMandateView = {
 };
 
 export type ProjectsListView = { projects: ProjectRecord[] };
-export type ProjectMandateView = {
-  project: ProjectRecord;
-  mandate: AgentMandateView;
-  issues?: unknown[];
-};
-export type ProjectActivateView = {
-  project: ProjectRecord;
-  mandateId: string;
-  version: number;
-  policyHash: string;
-  ruleCount: number;
-  issues?: unknown[];
-};
-
 export const listProjects = () => api<ProjectsListView>("/v1/projects");
 
 export const createProject = (body: { displayName: string; slug?: string; applicationId?: string }) =>
   api<{ project: ProjectRecord }>("/v1/projects", { method: "POST", headers: asOwner, body: JSON.stringify(body) });
 
-export const loadProjectMandate = (slug: string) =>
-  api<ProjectMandateView>(`/v1/projects/${encodeURIComponent(slug)}/mandate`);
+export type MandateWorkspace = {
+  draft: { mandate: AgentMandateView; revision: string } | null;
+  active: {
+    mandate: AgentMandateView;
+    version: number;
+    policyHash: string;
+    source: "REGISTERED" | "DERIVED";
+  } | null;
+  saveTarget: "LOCAL_FILE" | "DRAFT_STORE";
+  canWrite: boolean;
+  draftMatchesActive: boolean;
+  issues?: { code: string; message: string; ruleId?: string }[];
+};
 
-export const saveProjectMandate = (slug: string, mandate: AgentMandateView) =>
-  api<ProjectMandateView>(`/v1/projects/${encodeURIComponent(slug)}/mandate`, {
-    method: "PUT",
-    headers: asOwner,
-    body: JSON.stringify(mandate),
+export type MandateRevision = {
+  mandate: AgentMandateView;
+  version: number;
+  policyHash: string;
+  publishedAt: string;
+  publishedBy: string | null;
+};
+
+export type HistoryPage = {
+  items: MandateRevision[];
+  canRestore: boolean;
+  active: MandateWorkspace["active"];
+  nextBeforeVersion: number | null;
+};
+
+export type DashboardSession = { actorId: string; mode: "shared" | "local" };
+export const getDashboardSession = () => api<DashboardSession>("/v1/dashboard/session");
+export const createDashboardSession = (actorId: string, credential: string) =>
+  api<DashboardSession>("/v1/dashboard/session", {
+    method: "POST", body: JSON.stringify({ actorId, credential }),
+  });
+export const endDashboardSession = () => api<void>("/v1/dashboard/session", { method: "DELETE" });
+
+const mandatePath = (slug: string) => `/v1/dashboard/projects/${encodeURIComponent(slug)}/mandate`;
+export const loadMandateWorkspace = (slug: string, signal?: AbortSignal) =>
+  api<MandateWorkspace>(mandatePath(slug), signal ? { signal } : undefined);
+export const saveMandateDraft = (slug: string, mandate: AgentMandateView, expectedDraftRevision: string | null) =>
+  api<MandateWorkspace>(mandatePath(slug), {
+    method: "PUT", body: JSON.stringify({ mandate, expectedDraftRevision }),
+  });
+export const publishMandateDraft = (slug: string, draftRevision: string, expectedActiveHash: string | null) =>
+  api<MandateWorkspace>(mandatePath(slug) + "/publish", {
+    method: "POST", body: JSON.stringify({ draftRevision, expectedActiveHash }),
+  });
+export const loadMandateHistory = (slug: string, beforeVersion?: number, signal?: AbortSignal) =>
+  api<HistoryPage>(mandatePath(slug) + "/revisions" + (beforeVersion === undefined ? "" : `?beforeVersion=${beforeVersion}`),
+    signal ? { signal } : undefined);
+export const loadMandateRevision = (slug: string, hash: string, signal?: AbortSignal) =>
+  api<MandateRevision>(mandatePath(slug) + `/revisions/${encodeURIComponent(hash)}`, signal ? { signal } : undefined);
+export const restoreMandateRevision = (slug: string, hash: string, expectedActiveHash: string | null) =>
+  api<MandateWorkspace>(mandatePath(slug) + `/revisions/${encodeURIComponent(hash)}/restore`, {
+    method: "POST", body: JSON.stringify({ expectedActiveHash }),
   });
 
-export const activateProjectMandate = (slug: string) =>
-  api<ProjectActivateView>(`/v1/projects/${encodeURIComponent(slug)}/activate`, {
+/** Person 3 — dashboard operations (activity + approvals). */
+export type DashboardProject = {
+  slug: string;
+  applicationId: string;
+  displayName: string;
+};
+
+export type DashboardActivityItem = ActivityItem & {
+  applicationId?: string;
+  approvalId?: string;
+};
+
+export type DashboardApproval = {
+  approvalId: string;
+  applicationId: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "STALE";
+  revision: number;
+  action: unknown;
+  mandateHash: string;
+  matchedRuleIds: string[];
+  requestedAt: number;
+  decidedBy?: string;
+  decidedAt?: number;
+  expiresAt?: number;
+};
+
+export type ActivityListQuery = {
+  decision?: "ALLOW" | "BLOCK" | "NEEDS_APPROVAL";
+  action?: string;
+  proofStatus?: string;
+  from?: number;
+  to?: number;
+  cursor?: string;
+  limit?: number;
+};
+
+function activityQuery(query: ActivityListQuery = {}): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === "") continue;
+    params.set(key, String(value));
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export const listDashboardActivity = (slug: string, query: ActivityListQuery = {}) =>
+  api<{ project: DashboardProject; items: DashboardActivityItem[]; nextCursor: string | null }>(
+    `/v1/dashboard/projects/${encodeURIComponent(slug)}/activity${activityQuery(query)}`,
+  );
+
+export const getDashboardActivity = (slug: string, activityId: string) =>
+  api<{ project: DashboardProject; item: DashboardActivityItem }>(
+    `/v1/dashboard/projects/${encodeURIComponent(slug)}/activity/${encodeURIComponent(activityId)}`,
+  );
+
+export const listDashboardApprovals = (slug: string, status: "OPEN" | DashboardApproval["status"] = "OPEN") =>
+  api<{ project: DashboardProject; items: DashboardApproval[]; pendingCount: number; canDecide: boolean }>(
+    `/v1/dashboard/projects/${encodeURIComponent(slug)}/approvals?status=${encodeURIComponent(status)}`,
+  );
+
+export const getDashboardApproval = (slug: string, approvalId: string) =>
+  api<{ project: DashboardProject; approval: DashboardApproval }>(
+    `/v1/dashboard/projects/${encodeURIComponent(slug)}/approvals/${encodeURIComponent(approvalId)}`,
+  );
+
+export const decideDashboardApproval = (
+  slug: string,
+  approvalId: string,
+  body: { decision: "APPROVE" | "REJECT" },
+) =>
+  api<{
+    approval: DashboardApproval;
+    decision: "ALLOW" | "BLOCK";
+    productStatus: string;
+  }>(`/v1/dashboard/projects/${encodeURIComponent(slug)}/approvals/${encodeURIComponent(approvalId)}/decision`, {
     method: "POST",
     headers: asOwner,
+    body: JSON.stringify(body),
   });
+
+export type WorkspaceSection = "rules" | "history" | "activity" | "approvals" | "settings";
+
+export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
+  "rules",
+  "history",
+  "activity",
+  "approvals",
+  "settings",
+];
+
+export function parseWorkspacePath(pathname: string): {
+  slug: string | null;
+  section: WorkspaceSection | null;
+} {
+  const match = pathname.match(/^\/projects\/([^/]+)(?:\/([^/]+))?\/?$/);
+  if (!match) return { slug: null, section: null };
+  const slug = decodeURIComponent(match[1]!);
+  const sectionRaw = match[2] ? decodeURIComponent(match[2]) : "rules";
+  const section = WORKSPACE_SECTIONS.includes(sectionRaw as WorkspaceSection)
+    ? (sectionRaw as WorkspaceSection)
+    : null;
+  return { slug, section };
+}
