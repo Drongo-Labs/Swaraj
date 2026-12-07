@@ -124,32 +124,42 @@ export function RulesPanel({
 
   return (
     <div className="re-shell" data-project-slug={project.slug}>
-      {/* Compact enforcement & target strip (ProjectWorkspace already renders project name & dirty badge) */}
+      {/* Compact enforcement & target strip */}
       <div className="re-status-bar">
         <div className="re-status-meta">
           {saveMeta && (
-            <span className="re-pill" title={saveMeta.detail}>
-              Save target: {saveMeta.targetLabel}
+            <span className="re-meta-item" title={saveMeta.detail}>
+              <span className="re-meta-key">Save target</span>
+              <strong className="re-meta-val">{saveMeta.targetLabel}</strong>
             </span>
           )}
           {activeMeta && (
-            <span
-              className={`re-pill ${
-                activeMeta.kind === "REGISTERED"
-                  ? "re-pill-permit"
-                  : activeMeta.kind === "DERIVED"
-                    ? "re-pill-warn"
-                    : ""
-              }`}
-              title={activeMeta.detail}
-            >
-              {activeMeta.label}
-              {state.workspace?.active?.policyHash
-                ? ` · ${shortHash(state.workspace.active.policyHash)}`
-                : ""}
+            <span className="re-meta-item" title={activeMeta.detail}>
+              <span className="re-meta-key">Gateway</span>
+              <strong
+                className={`re-meta-val ${
+                  activeMeta.kind === "REGISTERED"
+                    ? "re-text-allow"
+                    : activeMeta.kind === "DERIVED"
+                      ? "re-text-warn"
+                      : ""
+                }`}
+              >
+                {activeMeta.label}
+              </strong>
+              {state.workspace?.active?.policyHash && (
+                <code className="re-hash-inline">
+                  {shortHash(state.workspace.active.policyHash)}
+                </code>
+              )}
             </span>
           )}
-          {!canWrite && <span className="re-pill">Read-only access</span>}
+          {!canWrite && (
+            <span className="re-meta-item">
+              <span className="re-meta-key">Access</span>
+              <strong className="re-meta-val">Read-only</strong>
+            </span>
+          )}
         </div>
         <div className="re-inline-row">
           <button

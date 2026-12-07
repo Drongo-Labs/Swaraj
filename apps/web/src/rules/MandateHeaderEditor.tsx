@@ -89,16 +89,17 @@ export function MandateHeaderEditor({
   return (
     <details className="re-templates re-scope-details" open={hasHeaderIssues || undefined}>
       <summary className="re-scope-summary">
-        <span>
+        <div className="re-scope-meta">
           <strong>Scope &amp; Trust Anchors</strong>
           <span className="re-hint">
-            {" "}
-            · Agent: <code>{mandate.agent}</code> · Valid until{" "}
-            {formatShortDate(mandate.validUntil)}
-            {mandate.agentSigner ? " · Signed" : ""}
-            {mandate.programCertifier ? " · Certified" : ""}
+            Agent <code>{mandate.agent}</code>
           </span>
-        </span>
+          <span className="re-hint">
+            Valid until {formatShortDate(mandate.validUntil)}
+          </span>
+          {mandate.agentSigner && <span className="re-hint">Signed</span>}
+          {mandate.programCertifier && <span className="re-hint">Certified</span>}
+        </div>
         {hasHeaderIssues && <span className="re-pill re-pill-err">Needs attention</span>}
       </summary>
 

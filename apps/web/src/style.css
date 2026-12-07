@@ -146,16 +146,16 @@ button {
   margin: 0;
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.4rem 0.8rem;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--card);
+  gap: 0.4rem;
+  padding: 0.25rem 0.35rem;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -191,7 +191,7 @@ button {
 .segmented {
   display: inline-flex;
   padding: 3px;
-  background: #121212;
+  background: var(--input-bg);
   border: 1px solid var(--line);
   border-radius: 999px;
 }
@@ -307,36 +307,47 @@ button.cta {
 }
 
 .cta.ghost-cta,
-.cta.secondary {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: linear-gradient(to bottom, #262626, #171717);
-  color: var(--fg);
-}
-
+.cta.secondary,
 .btn-ghost,
 .chip {
   appearance: none;
-  border: 1px solid var(--line);
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(to bottom, #262626, #171717);
   color: var(--fg);
-  padding: 0.4rem 0.8rem;
+  padding: 0.48rem 0.95rem;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.84rem;
   font-weight: 700;
   cursor: pointer;
   text-decoration: none;
-  transition: border-color 120ms ease, color 120ms ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition-property: filter, border-color, color, transform;
+  transition-duration: 130ms;
+  transition-timing-function: ease-out;
 }
 
+.cta.ghost-cta:hover:not(:disabled),
+.cta.secondary:hover:not(:disabled),
 .btn-ghost:hover:not(:disabled),
 .chip:hover:not(:disabled) {
-  border-color: var(--brand);
-  color: var(--brand);
+  filter: brightness(1.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.cta.ghost-cta:active:not(:disabled),
+.cta.secondary:active:not(:disabled),
+.btn-ghost:active:not(:disabled),
+.chip:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .btn-ghost:disabled,
 .chip:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -1645,7 +1656,24 @@ button.ghost {
   border-color: var(--line);
 }
 
+:root[data-theme="light"] .cta.ghost-cta,
+:root[data-theme="light"] .cta.secondary,
 :root[data-theme="light"] .btn-ghost,
+:root[data-theme="light"] .chip {
+  color: var(--fg);
+  border-color: var(--line);
+  background: linear-gradient(to bottom, #ffffff, #efefef);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(22, 22, 22, 0.08);
+}
+
+:root[data-theme="light"] .cta.ghost-cta:hover:not(:disabled),
+:root[data-theme="light"] .cta.secondary:hover:not(:disabled),
+:root[data-theme="light"] .btn-ghost:hover:not(:disabled),
+:root[data-theme="light"] .chip:hover:not(:disabled) {
+  filter: brightness(0.97);
+  border-color: #c4c4c4;
+}
+
 :root[data-theme="light"] .tab {
   color: var(--fg);
   border-color: var(--line);
@@ -1659,4 +1687,24 @@ button.ghost {
 
 :root[data-theme="light"] .brand-logo {
   filter: invert(1) hue-rotate(180deg);
+}
+
+/* Flat typographic environment & dirty indicators (no pill capsules) */
+.env-pill,
+.dirty-pill {
+  padding: 0.15rem 0.25rem !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  letter-spacing: 0.06em;
+}
+
+.theme-icon-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
 }

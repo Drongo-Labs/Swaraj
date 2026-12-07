@@ -115,11 +115,14 @@ export function RuleListPanel({
   return (
     <section className="re-rules-section" aria-label="Mandate rules">
       <div className="re-precedence-bar">
-        <span>
-          <strong>Precedence:</strong>{" "}
-          <span className="re-pill re-pill-forbid">1. FORBID</span> →{" "}
-          <span className="re-pill re-pill-approval">2. REQUIRE_APPROVAL</span> →{" "}
-          <span className="re-pill re-pill-permit">3. PERMIT</span> →{" "}
+        <span className="re-precedence-chain">
+          <span className="re-hint">Precedence:</span>
+          <span className="re-pill re-pill-forbid">FORBID</span>
+          <span className="re-hint">→</span>
+          <span className="re-pill re-pill-approval">REQUIRE_APPROVAL</span>
+          <span className="re-hint">→</span>
+          <span className="re-pill re-pill-permit">PERMIT</span>
+          <span className="re-hint">→</span>
           <span className="re-pill">Default DENY</span>
         </span>
         <div className="re-inline-row">

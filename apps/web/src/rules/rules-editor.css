@@ -53,25 +53,59 @@
   scroll-margin-bottom: 6.5rem;
 }
 
-/* Status strip */
+/* Status strip — open structural bar, not a heavy floating card */
 .re-status-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  background: var(--re-surface);
-  border: 1px solid var(--re-line);
-  border-radius: 16px;
-  box-shadow: var(--re-shadow-card);
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--re-line-soft);
+}
+
+.re-hash-inline {
+  margin-left: 0.35rem;
+  opacity: 0.85;
+  font-size: 0.72rem;
 }
 
 .re-status-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem 0.65rem;
+  gap: 0.6rem 1.25rem;
+}
+
+.re-meta-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+}
+
+.re-meta-key {
+  font-size: 0.75rem;
+  color: var(--re-muted);
+  font-weight: 500;
+}
+
+.re-meta-val {
+  color: var(--re-fg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.re-text-allow {
+  color: var(--re-allow);
+}
+
+.re-text-warn {
+  color: var(--re-warn);
+}
+
+.re-text-deny {
+  color: var(--re-deny);
 }
 
 /* Merged Tabs + Visual/JSON Segmented Control row */
@@ -236,6 +270,20 @@
   font-size: 0.86rem;
 }
 
+.re-scope-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1rem;
+}
+
+.re-precedence-chain {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .re-header-body {
   border: 0;
   margin: 0.85rem 0 0;
@@ -308,11 +356,14 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--re-brand) 24%, transparent);
 }
 
-.re-json-editor {
-  min-height: 380px;
-  font-family: var(--mono, monospace) !important;
-  font-size: 0.83rem !important;
-  line-height: 1.5;
+.re-shell textarea.re-json-editor {
+  min-height: 460px;
+  height: 55vh;
+  max-height: 760px;
+  padding: 0.9rem 1rem;
+  font-family: var(--mono, monospace);
+  font-size: 0.86rem;
+  line-height: 1.55;
   resize: vertical;
 }
 
@@ -366,25 +417,27 @@
   margin: 0;
 }
 
-/* Status & effect pills */
+/* Clean typographic status & effect labels (no rounded pill capsules) */
 .re-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-  font-size: 0.73rem;
+  padding: 0;
+  border-radius: 0;
+  font-family: var(--mono, monospace);
+  font-size: 0.74rem;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
-  background: var(--re-surface-elevated);
-  border: 1px solid var(--re-line);
+  background: transparent;
+  border: 0;
   color: var(--re-fg);
 }
 
 .re-pill-action {
   font-family: var(--mono, monospace);
-  font-size: 0.71rem;
+  font-size: 0.74rem;
+  font-weight: 500;
   color: var(--re-muted);
 }
 
@@ -392,23 +445,17 @@
 .re-pill-block,
 .re-pill-err {
   color: var(--re-deny);
-  background: var(--re-deny-bg);
-  border-color: color-mix(in srgb, var(--re-deny) 38%, transparent);
 }
 
 .re-pill-permit,
 .re-pill-allow {
   color: var(--re-allow);
-  background: var(--re-allow-bg);
-  border-color: color-mix(in srgb, var(--re-allow) 38%, transparent);
 }
 
 .re-pill-require_approval,
 .re-pill-approval,
 .re-pill-warn {
   color: var(--re-warn);
-  background: var(--re-warn-bg);
-  border-color: color-mix(in srgb, var(--re-warn) 38%, transparent);
 }
 
 .re-rules-section {
@@ -435,11 +482,10 @@
 }
 
 .re-templates {
-  background: var(--re-surface);
-  border: 1px solid var(--re-line);
-  border-radius: 14px;
-  padding: 0.7rem 0.95rem;
-  box-shadow: var(--re-shadow-card);
+  background: transparent;
+  border-top: 1px solid var(--re-line-soft);
+  border-bottom: 1px solid var(--re-line-soft);
+  padding: 0.65rem 0;
 }
 
 .re-catchall-box {
@@ -452,7 +498,6 @@
   gap: 0.5rem;
 }
 
-.re-rule-list,
 .re-pred-list,
 .re-list,
 .re-example-list {
@@ -464,36 +509,36 @@
   gap: 0.55rem;
 }
 
-/* Rule summary cards with subtle effect accent stripe and right-aligned Edit button */
+/* Open divided rule list (replaces stacked individual cards and colored left borders) */
+.re-rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--re-line);
+  border-bottom: 1px solid var(--re-line);
+}
+
+.re-rule-item + .re-rule-item {
+  border-top: 1px solid var(--re-line-soft);
+}
+
 .re-rule-summary {
-  background: var(--re-surface);
-  border: 1px solid var(--re-line);
-  border-left: 3px solid var(--re-line);
-  border-radius: 14px;
-  padding: 0.8rem 1rem;
+  background: transparent;
+  padding: 0.85rem 0.5rem;
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-  box-shadow: var(--re-shadow-card);
-  transition-property: border-color, background-color;
+  transition-property: background-color;
   transition-duration: 140ms;
   transition-timing-function: ease-out;
 }
 
 .re-rule-summary:hover {
-  border-color: color-mix(in srgb, var(--re-fg) 22%, var(--re-line));
+  background: color-mix(in srgb, var(--re-surface) 75%, transparent);
 }
 
-.re-rule-forbid {
-  border-left-color: var(--re-deny);
-}
-
-.re-rule-permit {
-  border-left-color: var(--re-allow);
-}
-
-.re-rule-require_approval {
-  border-left-color: var(--re-warn);
+.re-rule-item > .re-card {
+  margin: 0.65rem 0;
 }
 
 .re-rule-head {
@@ -507,8 +552,8 @@
 .re-rule-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
+  align-items: baseline;
+  gap: 0.45rem 0.85rem;
 }
 
 .re-rule-id {
@@ -696,14 +741,25 @@
   gap: 0.5rem;
 }
 
-.re-assurance-card {
-  background: var(--re-surface-elevated);
-  border: 1px solid var(--re-line);
-  border-radius: 12px;
-  padding: 0.95rem 1rem;
+/* Open typography layout for Assurance (no nested cards inside cards) */
+.re-assurance-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.25rem 0;
+}
+
+.re-assurance-section {
+  border-top: 1px solid var(--re-line);
+  padding-top: 0.9rem;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+.re-assurance-section h4 {
+  margin: 0;
+  font-size: 0.94rem;
 }
 
 /* Sticky bottom action bar with frosted elevation */
@@ -725,23 +781,23 @@
   box-shadow: var(--re-shadow-sticky);
 }
 
-/* Buttons: 0.96 press feedback, explicit transitions, comfortable hit areas */
+/* Buttons: unified Swaraj beveled .cta / .cta.secondary look across dark & light themes */
 .re-shell .btn-primary,
 .re-shell .btn-ghost,
 .re-shell .btn-danger {
   min-height: 38px;
   border-radius: 999px;
-  padding: 0.42rem 0.95rem;
+  padding: 0.45rem 1.05rem;
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
-  border: 1px solid transparent;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition-property: background-color, border-color, color, transform, opacity;
-  transition-duration: 140ms;
+  gap: 0.45rem;
+  transition-property: filter, border-color, color, transform, opacity;
+  transition-duration: 130ms;
   transition-timing-function: ease-out;
 }
 
@@ -752,12 +808,14 @@
 }
 
 .re-shell .btn-primary {
-  background: var(--re-brand);
+  border: 1px solid #e63e00;
+  background: linear-gradient(to bottom, #ff530d, #e63e00);
   color: var(--re-brand-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 .re-shell .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.08);
 }
 
 .re-shell .btn-primary:disabled,
@@ -768,23 +826,44 @@
 }
 
 .re-shell .btn-ghost {
-  background: var(--re-surface-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(to bottom, #262626, #171717);
   color: var(--re-fg);
-  border-color: var(--re-line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 .re-shell .btn-ghost:hover:not(:disabled) {
-  background: var(--re-input-hover);
+  filter: brightness(1.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+:root[data-theme="light"] .re-shell .btn-ghost {
+  border-color: var(--re-line);
+  background: linear-gradient(to bottom, #ffffff, #efefef);
+  color: var(--re-fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(22, 22, 22, 0.08);
+}
+
+:root[data-theme="light"] .re-shell .btn-ghost:hover:not(:disabled) {
+  filter: brightness(0.97);
+  border-color: #c4c4c4;
 }
 
 .re-shell .btn-danger {
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--re-deny) 45%, transparent);
+  background: linear-gradient(to bottom, #262626, #171717);
   color: var(--re-deny);
-  border-color: color-mix(in srgb, var(--re-deny) 45%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="light"] .re-shell .btn-danger {
+  background: linear-gradient(to bottom, #ffffff, #efefef);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(22, 22, 22, 0.08);
 }
 
 .re-shell .btn-danger:hover:not(:disabled) {
-  background: var(--re-deny-bg);
+  border-color: var(--re-deny);
+  filter: brightness(1.06);
 }
 
 .re-empty {

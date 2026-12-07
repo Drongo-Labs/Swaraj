@@ -1,6 +1,6 @@
 export function AssurancePanel() {
   return (
-    <section className="re-panel" aria-label="Rule assurance and verification model">
+    <section className="re-assurance-shell" aria-label="Rule assurance and verification model">
       <div className="re-panel-head">
         <div>
           <h3>Assurance &amp; Verification Model</h3>
@@ -12,8 +12,8 @@ export function AssurancePanel() {
       </div>
 
       <div className="re-assurance-grid">
-        <article className="re-assurance-card">
-          <h4>1. Rule Precedence (Fail-Closed)</h4>
+        <article className="re-assurance-section">
+          <h4>Rule Precedence (Fail-Closed)</h4>
           <ol className="re-list">
             <li><strong>FORBID</strong> always wins — blocks even when a PERMIT or REQUIRE_APPROVAL rule matches.</li>
             <li><strong>REQUIRE_APPROVAL</strong> stops automatic execution and holds the action for human approval.</li>
@@ -22,8 +22,8 @@ export function AssurancePanel() {
           </ol>
         </article>
 
-        <article className="re-assurance-card">
-          <h4>2. Machine-Checked Lean Model (<code>packages/lean/Gate</code>)</h4>
+        <article className="re-assurance-section">
+          <h4>Machine-Checked Lean Model (<code>packages/lean/Gate</code>)</h4>
           <ul className="re-list">
             <li><code>Mandate.lean</code>: proves <code>default_deny_sound</code>, <code>forbid_always_wins</code>, and <code>allow_iff_permit_without_forbid</code>.</li>
             <li><code>Approval.lean</code>: proves <code>forbid_beats_approval</code>, <code>approval_rule_stops_allow</code>, and <code>allow_implies_mandate_allow</code>.</li>
@@ -36,8 +36,8 @@ export function AssurancePanel() {
           </ul>
         </article>
 
-        <article className="re-assurance-card">
-          <h4>3. Gateway Runtime Checks (Outside Lean Rule Model)</h4>
+        <article className="re-assurance-section">
+          <h4>Gateway Runtime Checks (Outside Lean Rule Model)</h4>
           <ul className="re-list">
             <li>Schema validation (<code>AgentMandateSchema</code> &amp; <code>UnifiedActionSchema</code>), fail-closed on malformed inputs.</li>
             <li>Validity window (<code>validFrom</code> / <code>validUntil</code>), action expiry, and clock-skew checks.</li>
@@ -46,8 +46,8 @@ export function AssurancePanel() {
           </ul>
         </article>
 
-        <article className="re-assurance-card">
-          <h4>4. What a Receipt Establishes</h4>
+        <article className="re-assurance-section">
+          <h4>What a Receipt Establishes</h4>
           <p className="re-hint">
             A verified Swaraj receipt binds a specific <code>intentHash</code>, exact active{" "}
             <code>policyHash</code>, and gateway authorization decision (plus proof verification
