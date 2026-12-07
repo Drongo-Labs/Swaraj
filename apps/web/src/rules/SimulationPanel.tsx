@@ -10,7 +10,6 @@ import {
 } from "./schemaCatalog.js";
 import {
   createDefaultSimulationInput,
-  getSimulationPresets,
   simulateDraftVsActive,
   type SimulationFormInput,
 } from "./simulation.js";
@@ -66,21 +65,24 @@ function DecisionCard({
 }
 
 export function SimulationPanel({ slug, draftMandate, activeMandate }: Props) {
-  const presets = useMemo(
-    () => getSimulationPresets(slug, draftMandate),
-    [slug, draftMandate],
+  const [form, setForm] = useState<SimulationFormInput>(() =>
+    createDefaultSimulationInput(draftMandate, slug),
   );
-  const [form, setForm] = useState<SimulationFormInput>(
-    () => presets[0]?.input ?? createDefaultSimulationInput(draftMandate, slug),
+  const [initializedFor, setInitializedFor] = useState<string>(
+    `${slug}:${draftMandate ? "loaded" : "pending"}`,
   );
   const [userEditedAgent, setUserEditedAgent] = useState(false);
   const [humanAmountError, setHumanAmountError] = useState<string | null>(null);
 
   useEffect(() => {
-    setForm(presets[0]?.input ?? createDefaultSimulationInput(draftMandate, slug));
-    setUserEditedAgent(false);
-    setHumanAmountError(null);
-  }, [slug]);
+    const nextKey = `${slug}:${draftMandate ? "loaded" : "pending"}`;
+    if (nextKey !== initializedFor) {
+      setForm(createDefaultSimulationInput(draftMandate, slug));
+      setInitializedFor(nextKey);
+      setUserEditedAgent(false);
+      setHumanAmountError(null);
+    }
+  }, [slug, draftMandate, initializedFor]);
 
   // Sync agent & validity timestamp once the mandate loads (without clobbering manual edits).
   useEffect(() => {
@@ -125,24 +127,6 @@ export function SimulationPanel({ slug, draftMandate, activeMandate }: Props) {
             spends funds.
           </p>
         </div>
-      </div>
-
-      {/* Quick presets */}
-      <div className="re-preset-row">
-        {presets.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className="btn-ghost"
-            title={preset.description}
-            onClick={() => {
-              setForm(preset.input);
-              setHumanAmountError(null);
-            }}
-          >
-            {preset.label}
-          </button>
-        ))}
       </div>
 
       {/* Action form */}

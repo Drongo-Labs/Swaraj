@@ -289,70 +289,78 @@ export function RulesPanel({
         </div>
       ) : (
         <>
-          {/* Section tabs */}
-          <div className="re-tabs" role="tablist" aria-label="Mandate workspace views">
-            <button
-              type="button"
-              role="tab"
-              className="re-tab"
-              aria-selected={tab === "editor"}
-              onClick={() => setTab("editor")}
-            >
-              Rules &amp; JSON ({state.lastValidMandate?.rules.length ?? 0})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="re-tab"
-              aria-selected={tab === "simulate"}
-              onClick={() => setTab("simulate")}
-            >
-              Simulate
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="re-tab"
-              aria-selected={tab === "review"}
-              onClick={() => setTab("review")}
-            >
-              Review &amp; Publish
-              {reviewAnalysis.lintIssues.length > 0
-                ? ` (${reviewAnalysis.lintIssues.length} warn)`
-                : ""}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="re-tab"
-              aria-selected={tab === "assurance"}
-              onClick={() => setTab("assurance")}
-            >
-              Assurance
-            </button>
+          {/* Section tabs + inline Visual/JSON mode switch */}
+          <div className="re-tabs-row">
+            <div className="re-tabs" role="tablist" aria-label="Mandate workspace views">
+              <button
+                type="button"
+                role="tab"
+                className="re-tab"
+                aria-selected={tab === "editor"}
+                onClick={() => setTab("editor")}
+              >
+                Rules &amp; JSON{" "}
+                <span className="re-tab-count">
+                  {state.lastValidMandate?.rules.length ?? 0}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="re-tab"
+                aria-selected={tab === "simulate"}
+                onClick={() => setTab("simulate")}
+              >
+                Simulate
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="re-tab"
+                aria-selected={tab === "review"}
+                onClick={() => setTab("review")}
+              >
+                Review &amp; Publish
+                {reviewAnalysis.lintIssues.length > 0 && (
+                  <span className="re-tab-count re-tab-count-warn">
+                    {reviewAnalysis.lintIssues.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="re-tab"
+                aria-selected={tab === "assurance"}
+                onClick={() => setTab("assurance")}
+              >
+                Assurance
+              </button>
+            </div>
+
+            {tab === "editor" && (
+              <div className="re-segmented" role="group" aria-label="Editor mode">
+                <button
+                  type="button"
+                  aria-pressed={state.mode === "rules"}
+                  onClick={() => handleModeSwitch("rules")}
+                >
+                  Visual
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={state.mode === "json"}
+                  onClick={() => handleModeSwitch("json")}
+                >
+                  JSON
+                </button>
+              </div>
+            )}
           </div>
 
           {tab === "editor" && (
             <>
-              <div className="re-mode-bar">
-                <div className="re-segmented" role="group" aria-label="Editor mode">
-                  <button
-                    type="button"
-                    aria-pressed={state.mode === "rules"}
-                    onClick={() => handleModeSwitch("rules")}
-                  >
-                    Visual Rules
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={state.mode === "json"}
-                    onClick={() => handleModeSwitch("json")}
-                  >
-                    JSON
-                  </button>
-                </div>
-                {modeNote && <span className="re-inline-err">{modeNote}</span>}
-              </div>
+              {modeNote && <p className="re-inline-err">{modeNote}</p>}
 
               {state.mode === "rules" && state.lastValidMandate ? (
                 <>

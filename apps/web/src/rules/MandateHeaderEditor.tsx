@@ -110,7 +110,7 @@ export function MandateHeaderEditor({
               type="text"
               value={mandate.mandateId}
               onChange={(e) => onChange({ ...mandate, mandateId: e.target.value })}
-              placeholder="zunno_mandate_v1"
+              placeholder={`${slug || "project"}_mandate_v1`}
             />
             {fieldIssues(issues, "mandateId").map((i, idx) => (
               <small key={idx} className="re-inline-err">{i.message}</small>

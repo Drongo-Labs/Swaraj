@@ -212,7 +212,7 @@ export function RuleEditorCard({
               setDraft({ ...draft, ruleId: e.target.value });
               setLocalError(null);
             }}
-            placeholder="e.g. permit_wager_in_cap"
+            placeholder="e.g. permit_action_in_cap"
           />
           {idCollision && (
             <small className="re-inline-err">Rule ID already exists in this mandate.</small>

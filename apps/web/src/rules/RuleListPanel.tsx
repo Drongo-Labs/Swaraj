@@ -11,16 +11,12 @@ import {
   ACTION_SPECS,
   EFFECT_META,
   OPERATOR_LABELS,
-  RULE_TEMPLATES,
-  applyTemplateRules,
   filterRules,
-  findTemplateCollisions,
   formatPredicateValueHuman,
   inferAssetUnit,
   removeRule,
   upsertRule,
   type RuleFilter,
-  type RuleTemplate,
   type UnifiedActionKind,
 } from "./schemaCatalog.js";
 
@@ -31,6 +27,15 @@ type Props = {
   lintIssues: MandateIssue[];
   fieldIssues: FieldIssue[];
   onChange: (next: AgentMandateView) => void;
+};
+
+const COMPACT_OP: Record<string, string> = {
+  EQ: "=",
+  IN: "in",
+  LT: "<",
+  LTE: "≤",
+  GT: ">",
+  GTE: "≥",
 };
 
 export function RuleListPanel({
@@ -48,29 +53,8 @@ export function RuleListPanel({
   });
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [creatingRule, setCreatingRule] = useState(false);
-  const [pendingTemplate, setPendingTemplate] = useState<{
-    template: RuleTemplate;
-    rules: MandateRule[];
-    collisions: string[];
-  } | null>(null);
-  const [showAllDomains, setShowAllDomains] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const isGameProject = useMemo(
-    () =>
-      slug.toLowerCase().includes("zunno") ||
-      slug.toLowerCase().includes("zolo") ||
-      mandate.rules.some(
-        (r) => r.ruleId.includes("wager") || r.ruleId.includes("wild_draw_four"),
-      ),
-    [slug, mandate.rules],
-  );
-
-  const visibleTemplates = useMemo(() => {
-    if (showAllDomains || !isGameProject) return RULE_TEMPLATES;
-    return RULE_TEMPLATES.filter((t) => t.domain === "Zunno / Games");
-  }, [showAllDomains, isGameProject]);
 
   const filteredRules = useMemo(
     () => filterRules(mandate.rules, filter),
@@ -81,16 +65,6 @@ export function RuleListPanel({
     () => mandate.rules.map((r) => r.ruleId),
     [mandate.rules],
   );
-
-  const handlePickTemplate = (template: RuleTemplate) => {
-    const rules = template.build(slug);
-    const collisions = findTemplateCollisions(mandate, rules);
-    if (collisions.length > 0) {
-      setPendingTemplate({ template, rules, collisions });
-      return;
-    }
-    onChange(applyTemplateRules(mandate, rules, false));
-  };
 
   const handleExportJson = () => {
     const blob = new Blob([formatMandateJson(mandate)], {
@@ -229,82 +203,6 @@ export function RuleListPanel({
         </span>
       </div>
 
-      {/* Domain templates */}
-      <details className="re-templates">
-        <summary>
-          Rule templates ({visibleTemplates.length}
-          {isGameProject && !showAllDomains ? " for this project" : ""})
-        </summary>
-        {isGameProject && (
-          <div className="re-inline-row" style={{ marginTop: "0.6rem" }}>
-            <label className="re-checkbox">
-              <input
-                type="checkbox"
-                checked={showAllDomains}
-                onChange={(e) => setShowAllDomains(e.target.checked)}
-              />
-              <span>Show templates for other domains (trading, ops)</span>
-            </label>
-          </div>
-        )}
-        <div className="re-template-grid">
-          {visibleTemplates.map((tpl) => (
-            <div key={tpl.id} className="re-template-card">
-              <span className="re-hint">{tpl.domain}</span>
-              <strong>{tpl.label}</strong>
-              <p className="re-hint">{tpl.description}</p>
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={disabled}
-                onClick={() => handlePickTemplate(tpl)}
-              >
-                Apply template
-              </button>
-            </div>
-          ))}
-        </div>
-      </details>
-
-      {pendingTemplate && (
-        <div className="re-collision-banner" role="alert">
-          <p>
-            <strong>Template collision:</strong> "{pendingTemplate.template.label}" shares rule ID
-            {pendingTemplate.collisions.length === 1 ? "" : "s"}{" "}
-            <code>{pendingTemplate.collisions.join(", ")}</code> with your current draft.
-          </p>
-          <div className="re-inline-row">
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => {
-                onChange(applyTemplateRules(mandate, pendingTemplate.rules, true));
-                setPendingTemplate(null);
-              }}
-            >
-              Replace colliding rules
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => {
-                onChange(applyTemplateRules(mandate, pendingTemplate.rules, false));
-                setPendingTemplate(null);
-              }}
-            >
-              Keep existing &amp; add non-colliding
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => setPendingTemplate(null)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* New rule form */}
       {creatingRule && (
         <RuleEditorCard
@@ -329,7 +227,7 @@ export function RuleListPanel({
       {filteredRules.length === 0 ? (
         <p className="re-empty">
           {mandate.rules.length === 0
-            ? "No rules yet. Every action is blocked by default deny until you add a PERMIT rule or apply a template."
+            ? "No rules yet. Every action is blocked by default deny until you add a PERMIT rule."
             : "No rules match the current search or filter."}
         </p>
       ) : (
@@ -361,26 +259,39 @@ export function RuleListPanel({
                     }}
                   />
                 ) : (
-                  <div className="re-rule-summary">
-                    <div className="re-rule-meta">
-                      <span
-                        className={`re-pill re-pill-${rule.effect.toLowerCase()}`}
-                        title={EFFECT_META[rule.effect].summary}
+                  <div className={`re-rule-summary re-rule-${rule.effect.toLowerCase()}`}>
+                    <div className="re-rule-head">
+                      <div className="re-rule-meta">
+                        <span
+                          className={`re-pill re-pill-${rule.effect.toLowerCase()}`}
+                          title={EFFECT_META[rule.effect].summary}
+                        >
+                          {rule.effect === "REQUIRE_APPROVAL" ? "APPROVAL" : rule.effect}
+                        </span>
+                        <span className="re-pill re-pill-action">{rule.action}</span>
+                        <code className="re-rule-id">{rule.ruleId}</code>
+                        {rLint.length > 0 && (
+                          <span className="re-pill re-pill-warn">
+                            {rLint.length} warn
+                          </span>
+                        )}
+                        {rField.length > 0 && (
+                          <span className="re-pill re-pill-err">
+                            {rField.length} err
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn-ghost re-edit-btn"
+                        onClick={() => {
+                          setCreatingRule(false);
+                          setEditingRuleId(rule.ruleId);
+                        }}
                       >
-                        {rule.effect}
-                      </span>
-                      <span className="re-pill">{rule.action}</span>
-                      <code className="re-rule-id">{rule.ruleId}</code>
-                      {rLint.length > 0 && (
-                        <span className="re-pill re-pill-warn">
-                          {rLint.length} lint warning{rLint.length === 1 ? "" : "s"}
-                        </span>
-                      )}
-                      {rField.length > 0 && (
-                        <span className="re-pill re-pill-err">
-                          {rField.length} error{rField.length === 1 ? "" : "s"}
-                        </span>
-                      )}
+                        Edit
+                      </button>
                     </div>
 
                     <div className="re-pred-chips">
@@ -389,26 +300,22 @@ export function RuleListPanel({
                       ) : (
                         rule.predicates.map((p, idx) => (
                           <span key={idx} className="re-chip">
-                            {idx > 0 && <em>AND </em>}
-                            <code>{p.name ? `${p.field}[${p.name}]` : p.field}</code>{" "}
-                            {OPERATOR_LABELS[p.operator] ?? p.operator}{" "}
-                            <strong>{formatPredicateValueHuman(p, assetUnit)}</strong>
+                            {idx > 0 && <span className="re-chip-and">AND</span>}
+                            <code className="re-chip-field">
+                              {p.name ? `${p.field}[${p.name}]` : p.field}
+                            </code>
+                            <span
+                              className="re-chip-op"
+                              title={OPERATOR_LABELS[p.operator] ?? p.operator}
+                            >
+                              {COMPACT_OP[p.operator] ?? p.operator}
+                            </span>
+                            <strong className="re-chip-val">
+                              {formatPredicateValueHuman(p, assetUnit)}
+                            </strong>
                           </span>
                         ))
                       )}
-                    </div>
-
-                    <div className="re-inline-row">
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        onClick={() => {
-                          setCreatingRule(false);
-                          setEditingRuleId(rule.ruleId);
-                        }}
-                      >
-                        Edit
-                      </button>
                     </div>
                   </div>
                 )}

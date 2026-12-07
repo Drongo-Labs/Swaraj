@@ -23,13 +23,20 @@ registerHooks({
 
 const {
   analyzeMandateForReview,
-  getSimulationPresets,
+  createDefaultSimulationInput,
   simulateDraftVsActive,
 } = await import("../src/rules/simulation.ts");
 
 const zunnoMandate = JSON.parse(
   readFileSync(
     new URL("../../../examples/zunno/mandate/zunno-mandate.json", import.meta.url),
+    "utf8",
+  ),
+);
+
+const zoloMandate = JSON.parse(
+  readFileSync(
+    new URL("../../../examples/zolo/mandate/zolo-mandate.json", import.meta.url),
     "utf8",
   ),
 );
@@ -44,20 +51,18 @@ function setRuleAmount(mandate, ruleId, newAmount) {
   return copy;
 }
 
-describe("Phase 4: Side-effect-free simulation & pre-publish review", () => {
+describe("Side-effect-free simulation & pre-publish review", () => {
   it("explains why both Zunno wager cap rules must change for a 7 USDC wager and shows both edits in review", () => {
-    const presets = getSimulationPresets("zunno", zunnoMandate);
-    // Zunno must only receive Zunno-relevant presets (no unrelated Spot Trade or Deploy presets).
-    assert.equal(
-      presets.some((p) => p.input.action === "SPOT_TRADE" || p.input.action === "DEPLOY"),
-      false,
-      "Zunno presets should not include unrelated SPOT_TRADE or DEPLOY actions",
-    );
-    const sevenUsdcPreset = presets.find((p) => p.id === "zunno_wager_7_usdc");
-    assert.ok(sevenUsdcPreset, "expected 7 USDC Zunno wager preset");
+    const sevenUsdcWager = {
+      ...createDefaultSimulationInput(zunnoMandate, "zunno"),
+      action: "PAYMENT",
+      service: "zunno_wager",
+      amount: "7000000",
+      currency: "USDC",
+    };
 
     // 1. Baseline: blocked by FORBID_MATCH (forbid_wager_over_cap)
-    const baseline = simulateDraftVsActive(zunnoMandate, zunnoMandate, sevenUsdcPreset.input);
+    const baseline = simulateDraftVsActive(zunnoMandate, zunnoMandate, sevenUsdcWager);
     assert.equal(baseline.draft.decision, "BLOCK");
     assert.equal(baseline.draft.reason, "FORBID_MATCH");
     assert.deepEqual(baseline.draft.matchedRuleIds, ["forbid_wager_over_cap"]);
@@ -68,7 +73,7 @@ describe("Phase 4: Side-effect-free simulation & pre-publish review", () => {
     const afterForbidOnly = simulateDraftVsActive(
       onlyForbidRaised,
       zunnoMandate,
-      sevenUsdcPreset.input,
+      sevenUsdcWager,
     );
     assert.equal(afterForbidOnly.draft.decision, "BLOCK");
     assert.equal(afterForbidOnly.draft.reason, "DEFAULT_DENY");
@@ -79,7 +84,7 @@ describe("Phase 4: Side-effect-free simulation & pre-publish review", () => {
 
     // 3. Raising BOTH forbid_wager_over_cap and permit_wager_near_in_cap to 10 USDC allows 7 USDC
     const bothRaised = setRuleAmount(onlyForbidRaised, "permit_wager_near_in_cap", "10000000");
-    const afterBoth = simulateDraftVsActive(bothRaised, zunnoMandate, sevenUsdcPreset.input);
+    const afterBoth = simulateDraftVsActive(bothRaised, zunnoMandate, sevenUsdcWager);
     assert.equal(afterBoth.draft.decision, "ALLOW");
     assert.equal(afterBoth.draft.reason, "PERMIT_MATCH");
     assert.equal(afterBoth.active?.decision, "BLOCK");
@@ -105,11 +110,15 @@ describe("Phase 4: Side-effect-free simulation & pre-publish review", () => {
       throw new Error("Simulation must never call fetch");
     };
     try {
-      const presets = getSimulationPresets("zunno", zunnoMandate);
-      const fourUsdc = presets.find((p) => p.id === "zunno_wager_4_usdc");
-      assert.ok(fourUsdc);
+      const fourUsdcWager = {
+        ...createDefaultSimulationInput(zunnoMandate, "zunno"),
+        action: "PAYMENT",
+        service: "zunno_wager",
+        amount: "4000000",
+        currency: "USDC",
+      };
 
-      const sim = simulateDraftVsActive(zunnoMandate, null, fourUsdc.input);
+      const sim = simulateDraftVsActive(zunnoMandate, null, fourUsdcWager);
       assert.equal(sim.active, null);
       assert.equal(sim.draft.decision, "ALLOW");
 
@@ -120,5 +129,22 @@ describe("Phase 4: Side-effect-free simulation & pre-publish review", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("derives default simulation fields purely from the selected project's mandate (no hardcoded project leaks)", () => {
+    const zoloDefault = createDefaultSimulationInput(zoloMandate, "zolo");
+    assert.equal(zoloDefault.agent, "zolo-agent");
+    assert.equal(zoloDefault.service, "zolo_wager");
+    assert.equal(zoloDefault.app, "zolo");
+    assert.equal(/zunno/i.test(JSON.stringify(zoloDefault)), false);
+
+    const sim = simulateDraftVsActive(zoloMandate, null, {
+      ...zoloDefault,
+      action: "PAYMENT",
+      amount: "4000000",
+      currency: "USDC",
+    });
+    assert.equal(sim.draft.decision, "ALLOW");
+    assert.equal(sim.draft.reason, "PERMIT_MATCH");
   });
 });

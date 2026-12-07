@@ -57,13 +57,6 @@ export type SimulationFormInput = {
   params: SimulationParamEntry[];
 };
 
-export type SimulationPreset = {
-  id: string;
-  label: string;
-  description: string;
-  input: SimulationFormInput;
-};
-
 export type PermitDiagnostic = {
   ruleId: string;
   matchedCount: number;
@@ -101,41 +94,65 @@ export function createDefaultSimulationInput(
   const agent =
     mandate && mandate.agent && mandate.agent !== "*"
       ? mandate.agent
-      : `${slug || "demo"}-agent`;
+      : `${slug || "project"}-agent`;
   const timestamp =
     mandate && mandate.validUntil > mandate.validFrom
       ? Math.floor(mandate.validFrom + (mandate.validUntil - mandate.validFrom) / 4)
       : Date.now();
 
+  const rules = mandate?.rules ?? [];
+  const firstAction = (rules[0]?.action as UnifiedActionKind | undefined) ?? "PAYMENT";
+
+  const findEqString = (field: string): string | undefined => {
+    const val = rules
+      .flatMap((r) => r.predicates)
+      .find((p) => p.field === field && p.operator === "EQ" && typeof p.value === "string")
+      ?.value;
+    return typeof val === "string" ? val : undefined;
+  };
+
+  const firstActionName = (() => {
+    const pred = rules
+      .flatMap((r) => r.predicates)
+      .find((p) => p.field === "context.name");
+    if (!pred) return "execute";
+    if (pred.operator === "EQ" && typeof pred.value === "string") return pred.value;
+    if (pred.operator === "IN" && pred.values && pred.values.length > 0) return pred.values[0]!;
+    return "execute";
+  })();
+
+  const firstAmount =
+    rules
+      .flatMap((r) => r.predicates)
+      .find((p) => p.field === "context.amount" && typeof p.value === "string")
+      ?.value;
+
   return {
-    action: "PAYMENT",
+    action: firstAction,
     agent,
     timestamp,
     untrustedProvenance: false,
-    service: `${slug || "zunno"}_wager`,
-    amount: "7000000",
-    currency: "USDC",
-    recipient: DUMMY_ADDR,
-    venue: "uniswap-v3",
-    assetIn: "USDC",
-    assetOut: "WETH",
-    slippageBps: 25,
-    repo: "Drongo-Labs/Swaraj",
-    branch: "main",
+    service: findEqString("resource.service") ?? `${slug || "project"}_service`,
+    amount: typeof firstAmount === "string" ? firstAmount : "0",
+    currency: findEqString("context.currency") ?? "USDC",
+    recipient: findEqString("context.recipient") ?? DUMMY_ADDR,
+    venue: findEqString("resource.venue") ?? "venue",
+    assetIn: findEqString("context.assetIn") ?? "USDC",
+    assetOut: findEqString("context.assetOut") ?? "ETH",
+    slippageBps: 50,
+    repo: findEqString("resource.repo") ?? "org/repo",
+    branch: findEqString("context.branch") ?? "main",
     commitHash: "abc1234",
-    environment: "staging",
-    objectType: "record",
-    objectId: "rec_1",
+    environment: findEqString("context.environment") ?? "staging",
+    objectType: findEqString("resource.objectType") ?? "record",
+    objectId: "obj_1",
     hardDelete: false,
     reason: "cleanup",
     originalPaymentId: "pay_1",
-    app: slug || "zunno",
-    target: DUMMY_ADDR,
-    actionName: "play_card",
-    params: [
-      { name: "cardValue", kind: "atomic", value: "105" },
-      { name: "onTurn", kind: "boolean", value: "true" },
-    ],
+    app: findEqString("resource.app") ?? (slug || "app"),
+    target: findEqString("resource.target") ?? DUMMY_ADDR,
+    actionName: firstActionName,
+    params: [],
   };
 }
 
@@ -235,175 +252,6 @@ export function buildSimulatedActionWire(input: SimulationFormInput): Record<str
       };
     }
   }
-}
-
-export function getSimulationPresets(
-  slug: string,
-  mandate: AgentMandateView | null,
-): SimulationPreset[] {
-  const base = createDefaultSimulationInput(mandate, slug);
-  const presets: SimulationPreset[] = [];
-
-  const looksLikeZunno =
-    slug.toLowerCase().includes("zunno") ||
-    Boolean(
-      mandate?.rules.some(
-        (r) =>
-          r.ruleId.includes("wager") ||
-          r.ruleId.includes("wild_draw_four") ||
-          r.predicates.some(
-            (p) =>
-              (p.field === "resource.app" && p.value === "zunno") ||
-              (p.field === "resource.service" && p.value === "zunno_wager"),
-          ),
-      ),
-    );
-
-  if (looksLikeZunno) {
-    return [
-      {
-        id: "zunno_wager_7_usdc",
-        label: "7 USDC Zunno wager",
-        description: "Tests raising the 5 USDC cap — requires updating both forbid and permit rules.",
-        input: {
-          ...base,
-          action: "PAYMENT",
-          service: "zunno_wager",
-          amount: "7000000",
-          currency: "USDC",
-        },
-      },
-      {
-        id: "zunno_wager_4_usdc",
-        label: "4 USDC Zunno wager",
-        description: "In-cap baseline wager under the default 5 USDC limit.",
-        input: {
-          ...base,
-          action: "PAYMENT",
-          service: "zunno_wager",
-          amount: "4000000",
-          currency: "USDC",
-        },
-      },
-      {
-        id: "zunno_wild_plus4",
-        label: "Play Wild +4 (on turn)",
-        description: "APP_ACTION with cardValue 105 on turn — blocked by forbid_wild_draw_four.",
-        input: {
-          ...base,
-          action: "APP_ACTION",
-          app: "zunno",
-          actionName: "play_card",
-          params: [
-            { name: "cardValue", kind: "atomic", value: "105" },
-            { name: "onTurn", kind: "boolean", value: "true" },
-          ],
-        },
-      },
-      {
-        id: "zunno_off_turn",
-        label: "Play card off turn",
-        description: "APP_ACTION with onTurn = false — blocked by forbid_off_turn.",
-        input: {
-          ...base,
-          action: "APP_ACTION",
-          app: "zunno",
-          actionName: "play_card",
-          params: [
-            { name: "cardValue", kind: "atomic", value: "11" },
-            { name: "onTurn", kind: "boolean", value: "false" },
-          ],
-        },
-      },
-    ];
-  }
-
-  // For non-Zunno projects, only include presets matching action types present in the mandate.
-  const actionsPresent = new Set((mandate?.rules ?? []).map((r) => r.action));
-
-  if (actionsPresent.has("PAYMENT") || actionsPresent.size === 0) {
-    presets.push({
-      id: "project_payment",
-      label: "10 USDC Payment",
-      description: `Test a 10 USDC PAYMENT for ${slug || "this project"}.`,
-      input: {
-        ...base,
-        action: "PAYMENT",
-        service: slug || "service",
-        amount: "10000000",
-        currency: "USDC",
-      },
-    });
-  }
-  if (actionsPresent.has("SPOT_TRADE")) {
-    presets.push({
-      id: "project_spot_trade",
-      label: "50 USDC Spot Trade",
-      description: "Test a 50 USDC swap with 25 bps slippage.",
-      input: {
-        ...base,
-        action: "SPOT_TRADE",
-        venue: "uniswap-v3",
-        amount: "50000000",
-        assetIn: "USDC",
-        assetOut: "WETH",
-        slippageBps: 25,
-      },
-    });
-  }
-  if (actionsPresent.has("APP_ACTION")) {
-    presets.push({
-      id: "project_app_action",
-      label: `${slug || "App"} action`,
-      description: `Test an APP_ACTION targeting ${slug || "this app"}.`,
-      input: {
-        ...base,
-        action: "APP_ACTION",
-        app: slug || "app",
-        actionName: "execute",
-        params: [],
-      },
-    });
-  }
-  if (actionsPresent.has("DEPLOY")) {
-    presets.push({
-      id: "project_deploy_prod",
-      label: "Production Deploy",
-      description: "Test deploying main branch to production.",
-      input: {
-        ...base,
-        action: "DEPLOY",
-        environment: "production",
-      },
-    });
-  }
-  if (actionsPresent.has("DELETE")) {
-    presets.push({
-      id: "project_delete",
-      label: "Hard Delete",
-      description: "Test a DELETE action with hardDelete = true.",
-      input: {
-        ...base,
-        action: "DELETE",
-        hardDelete: true,
-      },
-    });
-  }
-  if (actionsPresent.has("REFUND")) {
-    presets.push({
-      id: "project_refund",
-      label: "5 USDC Refund",
-      description: "Test a 5 USDC REFUND action.",
-      input: {
-        ...base,
-        action: "REFUND",
-        amount: "5000000",
-        currency: "USDC",
-      },
-    });
-  }
-
-  return presets;
 }
 
 function summarizePredicate(pred: MandatePredicate, rule: MandateRule): string {
