@@ -458,7 +458,7 @@ export function RuleEditorCard({
 
                 <button
                   type="button"
-                  className="btn-ghost"
+                  className="btn-ghost re-icon-x"
                   aria-label={`Remove condition ${idx + 1}`}
                   disabled={disabled}
                   onClick={() => removePredicate(idx)}

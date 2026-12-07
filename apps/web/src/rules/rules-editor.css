@@ -911,3 +911,50 @@
     transition: none;
   }
 }
+
+/* Compact horizontal param rows & icon remove buttons */
+.re-params-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.re-params-head > span {
+  color: var(--re-muted);
+  font-weight: 600;
+}
+
+.re-params-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.re-param-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.2fr) 125px minmax(160px, 1.5fr) 36px;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.re-shell .re-btn-sm {
+  min-height: 32px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.re-shell .re-icon-x {
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1;
+  flex: 0 0 36px;
+}
+
+@media (max-width: 640px) {
+  .re-param-row {
+    grid-template-columns: 1fr 110px;
+  }
+}

@@ -277,104 +277,126 @@ export function SimulationPanel({ slug, draftMandate, activeMandate }: Props) {
               />
             </label>
             <div className="re-field re-field-wide">
-              <span>Custom Params</span>
-              {form.params.map((entry, idx) => (
-                <div key={idx} className="re-inline-row">
-                  <input
-                    type="text"
-                    className="mono"
-                    aria-label="Param name"
-                    value={entry.name}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        params: form.params.map((p, i) =>
-                          i === idx ? { ...p, name: e.target.value } : p,
-                        ),
-                      })
-                    }
-                    placeholder="name"
-                  />
-                  <select
-                    aria-label="Param type"
-                    value={entry.kind}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        params: form.params.map((p, i) =>
-                          i === idx
-                            ? {
-                                ...p,
-                                kind: e.target.value as "atomic" | "string" | "boolean",
-                                value: e.target.value === "boolean" ? "true" : p.value,
-                              }
-                            : p,
-                        ),
-                      })
-                    }
-                  >
-                    <option value="atomic">Integer</option>
-                    <option value="string">String</option>
-                    <option value="boolean">Boolean</option>
-                  </select>
-                  {entry.kind === "boolean" ? (
-                    <select
-                      aria-label="Param value"
-                      value={entry.value}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          params: form.params.map((p, i) =>
-                            i === idx ? { ...p, value: e.target.value } : p,
-                          ),
-                        })
-                      }
-                    >
-                      <option value="true">true</option>
-                      <option value="false">false</option>
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      aria-label="Param value"
-                      value={entry.value}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          params: form.params.map((p, i) =>
-                            i === idx ? { ...p, value: e.target.value } : p,
-                          ),
-                        })
-                      }
-                      placeholder="value"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    onClick={() =>
-                      setForm({
-                        ...form,
-                        params: form.params.filter((_, i) => i !== idx),
-                      })
-                    }
-                  >
-                    ×
-                  </button>
+              <div className="re-params-head">
+                <span>Custom Params</span>
+                <button
+                  type="button"
+                  className="btn-ghost re-btn-sm"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      params: [...form.params, { name: "", kind: "string", value: "" }],
+                    })
+                  }
+                >
+                  + Add param
+                </button>
+              </div>
+              <datalist id={`sim-param-names-${slug}`}>
+                {[
+                  ...new Set(
+                    (draftMandate?.rules ?? [])
+                      .flatMap((r) => r.predicates)
+                      .map((p) => p.name)
+                      .filter((n): n is string => Boolean(n)),
+                  ),
+                ].map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+              {form.params.length === 0 ? (
+                <p className="re-hint">No custom params added. Click + Add param to include APP_ACTION params.</p>
+              ) : (
+                <div className="re-params-table">
+                  {form.params.map((entry, idx) => (
+                    <div key={idx} className="re-param-row">
+                      <input
+                        type="text"
+                        className="mono"
+                        list={`sim-param-names-${slug}`}
+                        aria-label="Param name"
+                        value={entry.name}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            params: form.params.map((p, i) =>
+                              i === idx ? { ...p, name: e.target.value } : p,
+                            ),
+                          })
+                        }
+                        placeholder="Param name"
+                      />
+                      <select
+                        aria-label="Param type"
+                        value={entry.kind}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            params: form.params.map((p, i) =>
+                              i === idx
+                                ? {
+                                    ...p,
+                                    kind: e.target.value as "atomic" | "string" | "boolean",
+                                    value: e.target.value === "boolean" ? "true" : p.value,
+                                  }
+                                : p,
+                            ),
+                          })
+                        }
+                      >
+                        <option value="atomic">Integer</option>
+                        <option value="string">String</option>
+                        <option value="boolean">Boolean</option>
+                      </select>
+                      {entry.kind === "boolean" ? (
+                        <select
+                          aria-label="Param value"
+                          value={entry.value}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              params: form.params.map((p, i) =>
+                                i === idx ? { ...p, value: e.target.value } : p,
+                              ),
+                            })
+                          }
+                        >
+                          <option value="true">true</option>
+                          <option value="false">false</option>
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          aria-label="Param value"
+                          value={entry.value}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              params: form.params.map((p, i) =>
+                                i === idx ? { ...p, value: e.target.value } : p,
+                              ),
+                            })
+                          }
+                          placeholder={entry.kind === "atomic" ? "Integer value" : "Value"}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="btn-ghost re-icon-x"
+                        aria-label={`Remove param ${entry.name || idx + 1}`}
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            params: form.params.filter((_, i) => i !== idx),
+                          })
+                        }
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() =>
-                  setForm({
-                    ...form,
-                    params: [...form.params, { name: "", kind: "string", value: "" }],
-                  })
-                }
-              >
-                + Add param
-              </button>
+              )}
             </div>
           </>
         )}

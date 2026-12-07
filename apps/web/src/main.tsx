@@ -29,6 +29,9 @@ function readInitialTheme(): Theme {
 
 function App() {
   const [theme, setTheme] = useState<Theme>(() => readInitialTheme());
+  const [brandSlot, setBrandSlot] = useState<HTMLSpanElement | null>(null);
+  const [centerSlot, setCenterSlot] = useState<HTMLDivElement | null>(null);
+  const [rightSlot, setRightSlot] = useState<HTMLSpanElement | null>(null);
   const [policy, setPolicy] = useState<PolicyView | null>(null);
 
   useEffect(() => {
@@ -83,24 +86,25 @@ function App() {
           <Link to="/projects" className="brand-home">
             <img className="brand-logo" src="/swaraj-logo.png" alt="Swaraj" />
           </Link>
-          <span className="brand-sub">Dashboard</span>
+          <span className="topbar-brand-slot" ref={setBrandSlot} />
         </div>
-        <nav className="view-tabs" aria-label="App views">
-          <Link className={`tab ${location.pathname.startsWith("/projects") ? "active" : ""}`} to="/projects">
-            Projects
-          </Link>
+        <div className="topbar-center" ref={setCenterSlot}>
           {baseLive && (
-            <>
+            <nav className="view-tabs" aria-label="App views">
+              <Link className={`tab ${location.pathname.startsWith("/projects") ? "active" : ""}`} to="/projects">
+                Projects
+              </Link>
               <Link
                 className={`tab ${location.pathname.startsWith("/legacy/agent") ? "active" : ""}`}
                 to="/legacy/agent"
               >
                 Agent demo
               </Link>
-            </>
+            </nav>
           )}
-        </nav>
+        </div>
         <div className="topbar-meta">
+          <span className="topbar-right-slot" ref={setRightSlot} />
           <button
             type="button"
             className="btn-ghost theme-icon-btn"
@@ -127,9 +131,11 @@ function App() {
               </svg>
             )}
           </button>
-          <a className="btn-ghost" href={session ? "/history.html" : `/history.html?returnTo=${encodeURIComponent(location.pathname + location.search)}`}>
-            {session ? "History" : "Sign in"}
-          </a>
+          {!session && (
+            <a className="btn-ghost" href={`/history.html?returnTo=${encodeURIComponent(location.pathname + location.search)}`}>
+              Sign in
+            </a>
+          )}
           <p className={`pulse ${apiOk === false ? "down" : apiOk ? "up" : ""}`}>
             {apiOk === null ? "Connecting…" : apiOk ? "API live" : "API offline"}
           </p>
@@ -172,6 +178,7 @@ function App() {
               apiOk={projectsAuthed}
               health={health}
               canCreateProject={session?.mode === "local"}
+              topbarSlots={{ brand: brandSlot, center: centerSlot, right: rightSlot }}
             />
           }
         />
