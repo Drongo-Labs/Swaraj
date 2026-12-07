@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "TypeScript client for the Swaraj verification service",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Drongo Labs",
   "homepage": "https://github.com/Drongo-Labs/Swaraj/tree/main/packages/sdk#readme",
   "bugs": {

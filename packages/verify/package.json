@@ -1,6 +1,8 @@
 {
   "name": "@swaraj/verify",
   "version": "0.0.0",
+  "license": "Apache-2.0",
+  "author": "Drongo Labs",
   "private": true,
   "type": "module",
   "bin": {

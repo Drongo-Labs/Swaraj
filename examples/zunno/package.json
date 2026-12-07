@@ -1,6 +1,7 @@
 {
   "name": "swaraj-zunno",
   "version": "0.0.1",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "Swaraj-governed AI agent for Zunno: every agent move is checked against an Agent Mandate before it executes.",
