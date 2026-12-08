@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { SatSession } from "@swaraj/smt";
 import type { AgentMandate, UnifiedAction, MandateRule, MandatePredicate } from "@swaraj/schemas";
-import { evaluateParsedMandate, type MandateDecision } from "./index.js";
+import { evaluateParsedMandate, type MandateDecision } from "./evaluator.js";
 
 /**
  * Compiles a decision to SMT so Z3 checks it independently. Callers must fail closed on disagreement.

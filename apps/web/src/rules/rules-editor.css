@@ -1,0 +1,960 @@
+/* Person 1: Rule editor, simulation, review, and assurance styles.
+   Inherits Swaraj's warm neutral + #ff4900 palette from style.css for both dark and light themes.
+   Craft principles: concentric radii, layered shadows for elevation, tabular numerals,
+   optical alignment, 0.96 press feedback, and zero transition: all. */
+
+.re-shell {
+  --re-bg: var(--bg, #161616);
+  --re-surface: var(--surface, #1e1e1e);
+  --re-surface-elevated: var(--surface-2, #242424);
+  --re-input-bg: var(--input-bg, #262626);
+  --re-input-hover: var(--input-hover, #2e2e2e);
+  --re-chip-bg: var(--surface-2, #242424);
+  --re-fg: var(--fg, #f8f8f8);
+  --re-muted: var(--muted, #a3a3a3);
+  --re-line: var(--line, #303030);
+  --re-line-soft: var(--line-soft, #262626);
+  --re-brand: var(--brand, #ff4900);
+  --re-brand-ink: var(--brand-ink, #ffffff);
+  --re-allow: var(--allow, #4ade80);
+  --re-allow-bg: color-mix(in srgb, var(--allow, #4ade80) 12%, transparent);
+  --re-deny: var(--deny, #f87171);
+  --re-deny-bg: color-mix(in srgb, var(--deny, #f87171) 12%, transparent);
+  --re-warn: var(--warn, #f5c14a);
+  --re-warn-bg: color-mix(in srgb, var(--warn, #f5c14a) 12%, transparent);
+  --re-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24), 0 4px 14px rgba(0, 0, 0, 0.14);
+  --re-shadow-sticky: 0 4px 12px rgba(0, 0, 0, 0.28), 0 12px 32px rgba(0, 0, 0, 0.34);
+
+  color: var(--re-fg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding-bottom: 5.5rem;
+}
+
+:root[data-theme="light"] .re-shell {
+  --re-shadow-card: 0 1px 2px rgba(22, 22, 22, 0.05), 0 4px 12px rgba(22, 22, 22, 0.04);
+  --re-shadow-sticky: 0 4px 12px rgba(22, 22, 22, 0.08), 0 12px 28px rgba(22, 22, 22, 0.1);
+}
+
+.re-shell h3,
+.re-shell h4 {
+  text-wrap: balance;
+}
+
+.re-shell p {
+  text-wrap: pretty;
+}
+
+.re-shell input,
+.re-shell select,
+.re-shell textarea,
+.re-shell button {
+  scroll-margin-bottom: 6.5rem;
+}
+
+/* Status strip — open structural bar, not a heavy floating card */
+.re-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--re-line-soft);
+}
+
+.re-hash-inline {
+  margin-left: 0.35rem;
+  opacity: 0.85;
+  font-size: 0.72rem;
+}
+
+.re-status-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.25rem;
+}
+
+.re-meta-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+}
+
+.re-meta-key {
+  font-size: 0.75rem;
+  color: var(--re-muted);
+  font-weight: 500;
+}
+
+.re-meta-val {
+  color: var(--re-fg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.re-text-allow {
+  color: var(--re-allow);
+}
+
+.re-text-warn {
+  color: var(--re-warn);
+}
+
+.re-text-deny {
+  color: var(--re-deny);
+}
+
+/* Merged Tabs + Visual/JSON Segmented Control row */
+.re-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  border-bottom: 1px solid var(--re-line);
+  padding-bottom: 0.6rem;
+}
+
+.re-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.re-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 38px;
+  background: transparent;
+  color: var(--re-muted);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0.38rem 0.9rem;
+  cursor: pointer;
+  font-size: 0.87rem;
+  font-weight: 600;
+  transition-property: background-color, color, border-color, transform;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
+}
+
+.re-tab:hover {
+  color: var(--re-fg);
+  background: var(--re-surface-elevated);
+}
+
+.re-tab:active {
+  transform: scale(0.96);
+}
+
+.re-tab[aria-selected="true"] {
+  color: var(--re-brand-ink);
+  background: var(--re-brand);
+  border-color: var(--re-brand);
+}
+
+.re-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.re-tab-count-warn {
+  background: var(--re-warn-bg);
+  color: var(--re-warn);
+}
+
+.re-tab[aria-selected="true"] .re-tab-count-warn {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* Segmented Visual | JSON switch (concentric: outer 999px, padding 3px, inner 999px) */
+.re-segmented {
+  display: inline-flex;
+  border: 1px solid var(--re-line);
+  border-radius: 999px;
+  padding: 3px;
+  background: var(--re-input-bg);
+  gap: 2px;
+}
+
+.re-segmented button {
+  border: 0;
+  background: transparent;
+  color: var(--re-muted);
+  min-height: 32px;
+  padding: 0.28rem 0.85rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  transition-property: background-color, color, transform;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
+}
+
+.re-segmented button:active {
+  transform: scale(0.96);
+}
+
+.re-segmented button[aria-pressed="true"] {
+  background: var(--re-surface);
+  color: var(--re-fg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* Banners */
+.re-banner {
+  padding: 0.9rem 1.05rem;
+  border-radius: 14px;
+  border: 1px solid var(--re-line);
+  background: var(--re-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.re-banner p {
+  margin: 0;
+}
+
+.re-banner-warn {
+  border-color: color-mix(in srgb, var(--re-warn) 50%, transparent);
+  background: var(--re-warn-bg);
+}
+
+.re-banner-err {
+  border-color: color-mix(in srgb, var(--re-deny) 50%, transparent);
+  background: var(--re-deny-bg);
+}
+
+/* Panels & cards (concentric: 16px outer radius with 16px padding -> 10px inner controls) */
+.re-header,
+.re-panel,
+.re-card {
+  background: var(--re-surface);
+  border: 1px solid var(--re-line);
+  border-radius: 16px;
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  box-shadow: var(--re-shadow-card);
+}
+
+.re-card {
+  border-color: color-mix(in srgb, var(--re-brand) 42%, var(--re-line));
+}
+
+.re-scope-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-size: 0.86rem;
+}
+
+.re-scope-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1rem;
+}
+
+.re-precedence-chain {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.re-header-body {
+  border: 0;
+  margin: 0.85rem 0 0;
+  padding: 0;
+}
+
+.re-header-grid,
+.re-card-grid,
+.re-sim-grid,
+.re-assurance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.8rem;
+}
+
+.re-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  font-size: 0.84rem;
+}
+
+.re-field > span {
+  color: var(--re-muted);
+  font-weight: 600;
+}
+
+.re-field-wide {
+  grid-column: 1 / -1;
+}
+
+.re-shell input[type="text"],
+.re-shell input[type="number"],
+.re-shell input[type="search"],
+.re-shell input[type="datetime-local"],
+.re-shell select,
+.re-shell textarea {
+  width: 100%;
+  min-height: 38px;
+  background: var(--re-input-bg);
+  color: var(--re-fg);
+  border: 1px solid var(--re-line);
+  border-radius: 10px;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.87rem;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  transition-property: background-color, border-color, box-shadow;
+  transition-duration: 130ms;
+  transition-timing-function: ease-out;
+}
+
+.re-shell input[type="text"]:hover,
+.re-shell input[type="number"]:hover,
+.re-shell input[type="search"]:hover,
+.re-shell input[type="datetime-local"]:hover,
+.re-shell select:hover,
+.re-shell textarea:hover {
+  background: var(--re-input-hover);
+}
+
+.re-shell input[type="text"]:focus,
+.re-shell input[type="number"]:focus,
+.re-shell input[type="search"]:focus,
+.re-shell input[type="datetime-local"]:focus,
+.re-shell select:focus,
+.re-shell textarea:focus {
+  border-color: var(--re-brand);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--re-brand) 24%, transparent);
+}
+
+.re-shell textarea.re-json-editor {
+  min-height: 460px;
+  height: 55vh;
+  max-height: 760px;
+  padding: 0.9rem 1rem;
+  font-family: var(--mono, monospace);
+  font-size: 0.86rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.re-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.re-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  color: var(--re-fg);
+  cursor: pointer;
+}
+
+.re-hint {
+  color: var(--re-muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+
+.re-note {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  background: var(--re-surface-elevated);
+  border: 1px solid var(--re-line);
+  font-size: 0.85rem;
+}
+
+.re-ok {
+  color: var(--re-allow);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.re-inline-err {
+  color: var(--re-deny);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.re-lint-warn {
+  color: var(--re-warn);
+  font-size: 0.84rem;
+  margin: 0;
+}
+
+/* Clean typographic status & effect labels (no rounded pill capsules) */
+.re-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border-radius: 0;
+  font-family: var(--mono, monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 0;
+  color: var(--re-fg);
+}
+
+.re-pill-action {
+  font-family: var(--mono, monospace);
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--re-muted);
+}
+
+.re-pill-forbid,
+.re-pill-block,
+.re-pill-err {
+  color: var(--re-deny);
+}
+
+.re-pill-permit,
+.re-pill-allow {
+  color: var(--re-allow);
+}
+
+.re-pill-require_approval,
+.re-pill-approval,
+.re-pill-warn {
+  color: var(--re-warn);
+}
+
+.re-rules-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.re-precedence-bar,
+.re-conditions-head,
+.re-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.re-filter-bar {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.6fr) repeat(2, minmax(135px, 1fr)) auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.re-templates {
+  background: transparent;
+  border-top: 1px solid var(--re-line-soft);
+  border-bottom: 1px solid var(--re-line-soft);
+  padding: 0.65rem 0;
+}
+
+.re-catchall-box {
+  padding: 0.85rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--re-warn) 50%, transparent);
+  background: var(--re-warn-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.re-pred-list,
+.re-list,
+.re-example-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+/* Open divided rule list (replaces stacked individual cards and colored left borders) */
+.re-rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--re-line);
+  border-bottom: 1px solid var(--re-line);
+}
+
+.re-rule-item + .re-rule-item {
+  border-top: 1px solid var(--re-line-soft);
+}
+
+.re-rule-summary {
+  background: transparent;
+  padding: 0.85rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  transition-property: background-color;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
+}
+
+.re-rule-summary:hover {
+  background: color-mix(in srgb, var(--re-surface) 75%, transparent);
+}
+
+.re-rule-item > .re-card {
+  margin: 0.65rem 0;
+}
+
+.re-rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.re-rule-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem 0.85rem;
+}
+
+.re-rule-id {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--re-fg);
+}
+
+.re-edit-btn {
+  min-height: 32px !important;
+  padding: 0.25rem 0.8rem !important;
+  font-size: 0.8rem !important;
+}
+
+/* Predicate chips: crisp operator spacing and tabular numbers */
+.re-pred-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.re-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  padding: 0.26rem 0.6rem;
+  border-radius: 8px;
+  background: var(--re-chip-bg);
+  border: 1px solid var(--re-line-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.re-chip-and {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--re-muted);
+  padding-right: 0.15rem;
+}
+
+.re-chip-field {
+  color: var(--re-muted);
+  font-size: 0.78rem;
+}
+
+.re-chip-op {
+  color: var(--re-brand);
+  font-weight: 700;
+}
+
+.re-chip-val {
+  color: var(--re-fg);
+  font-weight: 600;
+}
+
+.re-pred-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  border-radius: 10px;
+  background: var(--re-surface-elevated);
+  border: 1px solid var(--re-line-soft);
+}
+
+.re-pred-row > select,
+.re-pred-row > input {
+  width: auto;
+  flex: 1 1 130px;
+}
+
+.re-and-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--re-muted);
+  padding: 0.18rem 0.42rem;
+  border-radius: 6px;
+  background: var(--re-chip-bg);
+}
+
+.re-amount-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 2 1 180px;
+}
+
+.re-amount-wrap > input {
+  flex: 1 1 110px;
+}
+
+.re-unit-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.22rem 0.5rem;
+  border-radius: 6px;
+  background: var(--re-chip-bg);
+  border: 1px solid var(--re-line-soft);
+}
+
+.re-issues-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background: var(--re-surface-elevated);
+  border: 1px solid var(--re-line);
+}
+
+.re-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Simulation & Review cards */
+.re-sim-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.re-sim-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.re-sim-card {
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  background: var(--re-surface-elevated);
+  border: 1px solid var(--re-line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.re-sim-allow {
+  border-color: color-mix(in srgb, var(--re-allow) 40%, var(--re-line));
+}
+
+.re-sim-block {
+  border-color: color-mix(in srgb, var(--re-deny) 40%, var(--re-line));
+}
+
+.re-sim-approval {
+  border-color: color-mix(in srgb, var(--re-warn) 40%, var(--re-line));
+}
+
+.re-sim-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.re-sim-card h4,
+.re-assurance-card h4,
+.re-review-block h4,
+.re-panel h3 {
+  margin: 0;
+}
+
+.re-sim-explain,
+.re-diff-callout {
+  padding: 0.8rem 0.95rem;
+  border-radius: 10px;
+  background: var(--re-surface-elevated);
+  border: 1px solid var(--re-line);
+  font-size: 0.87rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.re-review-block,
+.re-diff-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* Open typography layout for Assurance (no nested cards inside cards) */
+.re-assurance-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.25rem 0;
+}
+
+.re-assurance-section {
+  border-top: 1px solid var(--re-line);
+  padding-top: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.re-assurance-section h4 {
+  margin: 0;
+  font-size: 0.94rem;
+}
+
+/* Sticky bottom action bar with frosted elevation */
+.re-sticky-bar {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.7rem 1rem;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--re-surface) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--re-line);
+  box-shadow: var(--re-shadow-sticky);
+}
+
+/* Buttons: unified Swaraj beveled .cta / .cta.secondary look across dark & light themes */
+.re-shell .btn-primary,
+.re-shell .btn-ghost,
+.re-shell .btn-danger {
+  min-height: 38px;
+  border-radius: 999px;
+  padding: 0.45rem 1.05rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  transition-property: filter, border-color, color, transform, opacity;
+  transition-duration: 130ms;
+  transition-timing-function: ease-out;
+}
+
+.re-shell .btn-primary:active:not(:disabled),
+.re-shell .btn-ghost:active:not(:disabled),
+.re-shell .btn-danger:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.re-shell .btn-primary {
+  border: 1px solid #e63e00;
+  background: linear-gradient(to bottom, #ff530d, #e63e00);
+  color: var(--re-brand-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.re-shell .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.re-shell .btn-primary:disabled,
+.re-shell .btn-ghost:disabled,
+.re-shell .btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.re-shell .btn-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(to bottom, #262626, #171717);
+  color: var(--re-fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.re-shell .btn-ghost:hover:not(:disabled) {
+  filter: brightness(1.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+:root[data-theme="light"] .re-shell .btn-ghost {
+  border-color: var(--re-line);
+  background: linear-gradient(to bottom, #ffffff, #efefef);
+  color: var(--re-fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(22, 22, 22, 0.08);
+}
+
+:root[data-theme="light"] .re-shell .btn-ghost:hover:not(:disabled) {
+  filter: brightness(0.97);
+  border-color: #c4c4c4;
+}
+
+.re-shell .btn-danger {
+  border: 1px solid color-mix(in srgb, var(--re-deny) 45%, transparent);
+  background: linear-gradient(to bottom, #262626, #171717);
+  color: var(--re-deny);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="light"] .re-shell .btn-danger {
+  background: linear-gradient(to bottom, #ffffff, #efefef);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(22, 22, 22, 0.08);
+}
+
+.re-shell .btn-danger:hover:not(:disabled) {
+  border-color: var(--re-deny);
+  filter: brightness(1.06);
+}
+
+.re-empty {
+  color: var(--re-muted);
+  font-size: 0.9rem;
+  padding: 1.25rem;
+  text-align: center;
+  border: 1px dashed var(--re-line);
+  border-radius: 14px;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .re-filter-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .re-shell .btn-primary,
+  .re-shell .btn-ghost,
+  .re-shell .btn-danger,
+  .re-tab {
+    min-height: 44px;
+  }
+
+  .re-sticky-bar {
+    bottom: 0.4rem;
+    padding: 0.65rem 0.75rem;
+  }
+
+  .re-shell {
+    padding-bottom: 7.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .re-tab,
+  .re-segmented button,
+  .re-rule-summary,
+  .re-shell input,
+  .re-shell select,
+  .re-shell textarea,
+  .re-shell .btn-primary,
+  .re-shell .btn-ghost,
+  .re-shell .btn-danger {
+    transition: none;
+  }
+}
+
+/* Compact horizontal param rows & icon remove buttons */
+.re-params-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.re-params-head > span {
+  color: var(--re-muted);
+  font-weight: 600;
+}
+
+.re-params-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.re-param-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.2fr) 125px minmax(160px, 1.5fr) 36px;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.re-shell .re-btn-sm {
+  min-height: 32px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.re-shell .re-icon-x {
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1;
+  flex: 0 0 36px;
+}
+
+@media (max-width: 640px) {
+  .re-param-row {
+    grid-template-columns: 1fr 110px;
+  }
+}

@@ -109,6 +109,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@swaraj/rules':
+        specifier: workspace:*
+        version: link:../../packages/rules
+      '@swaraj/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
       react:
         specifier: ^19.1.0
         version: 19.3.1

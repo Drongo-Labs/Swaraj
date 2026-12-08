@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   Link,
   Navigate,
@@ -9,7 +10,9 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
+  ApiError,
   WORKSPACE_SECTIONS,
+  createProject,
   listProjects,
   type DashboardProject,
   type HealthView,
@@ -22,17 +25,38 @@ import { ApprovalsPanel } from "./panels/ApprovalsPanel.js";
 import { RulesPanel } from "./panels/RulesPanel.js";
 import { SettingsPanel } from "./panels/SettingsPanel.js";
 
+export type TopbarSlots = {
+  brand: HTMLSpanElement | null;
+  center: HTMLDivElement | null;
+  right: HTMLSpanElement | null;
+};
+
 type Props = {
   apiOk: boolean;
   health: HealthView | null;
   canCreateProject?: boolean;
+  topbarSlots?: TopbarSlots;
 };
+
+function slugFromName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+}
 
 function sectionLabel(section: WorkspaceSection): string {
   return section[0]!.toUpperCase() + section.slice(1);
 }
 
-export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Props) {
+export function ProjectWorkspace({
+  apiOk,
+  health,
+  canCreateProject = false,
+  topbarSlots,
+}: Props) {
   const [projects, setProjects] = useState<ProjectRecord[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -88,10 +112,16 @@ export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Pr
 
   if (projects.length === 0) {
     return (
-      <p className="muted">
-        No projects assigned.
-        {canCreateProject ? " Create one from the legacy editor if needed." : null}
-      </p>
+      <div className="workspace">
+        <p className="muted">No projects assigned yet.</p>
+        {canCreateProject && (
+          <NewProjectForm
+            onCreated={(created) => {
+              setProjects([created]);
+            }}
+          />
+        )}
+      </div>
     );
   }
 
@@ -106,7 +136,12 @@ export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Pr
             apiOk={apiOk}
             health={health}
             dirty={dirty}
+            canCreateProject={canCreateProject}
+            topbarSlots={topbarSlots}
             onDirtyChange={setDirty}
+            onProjectCreated={(created) => {
+              setProjects((prev) => (prev ? [...prev, created] : [created]));
+            }}
             confirmLeave={confirmLeave}
           />
         }
@@ -115,24 +150,110 @@ export function ProjectWorkspace({ apiOk, health, canCreateProject = false }: Pr
   );
 }
 
+function NewProjectForm({
+  onCreated,
+  onCancel,
+}: {
+  onCreated: (project: ProjectRecord) => void;
+  onCancel?: () => void;
+}) {
+  const [displayName, setDisplayName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!displayName.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await createProject({
+        displayName: displayName.trim(),
+        ...(slug.trim() ? { slug: slug.trim() } : {}),
+      });
+      setDisplayName("");
+      setSlug("");
+      onCreated(res.project);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not create project.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="ws-new-project" onSubmit={(e) => void handleSubmit(e)}>
+      <div className="ws-new-project-head">
+        <strong>Create a new project</strong>
+        <span className="muted small">Scaffolds a starter Agent Mandate and registers it in this workspace.</span>
+      </div>
+      <div className="ws-new-project-grid">
+        <label className="ws-field">
+          <span>Project name</span>
+          <input
+            type="text"
+            required
+            autoFocus
+            value={displayName}
+            onChange={(e) => {
+              setDisplayName(e.target.value);
+              setSlug(slugFromName(e.target.value));
+            }}
+            placeholder="My Agent App"
+          />
+        </label>
+        <label className="ws-field">
+          <span>Slug</span>
+          <input
+            type="text"
+            className="mono"
+            value={slug}
+            onChange={(e) => setSlug(e.target.value)}
+            placeholder="my-agent-app"
+          />
+        </label>
+        <div className="ws-new-project-actions">
+          {onCancel && (
+            <button type="button" className="btn-ghost" onClick={onCancel}>
+              Cancel
+            </button>
+          )}
+          <button type="submit" className="cta" disabled={busy}>
+            {busy ? "Creating…" : "Create project"}
+          </button>
+        </div>
+      </div>
+      {error && <p className="err">{error}</p>}
+    </form>
+  );
+}
+
 function WorkspaceFrame({
   projects,
   apiOk,
   health,
   dirty,
+  canCreateProject,
+  topbarSlots,
   onDirtyChange,
+  onProjectCreated,
   confirmLeave,
 }: {
   projects: ProjectRecord[];
   apiOk: boolean;
   health: HealthView | null;
   dirty: boolean;
+  canCreateProject: boolean;
+  topbarSlots?: TopbarSlots | undefined;
   onDirtyChange: (dirty: boolean) => void;
+  onProjectCreated: (project: ProjectRecord) => void;
   confirmLeave: () => boolean;
 }) {
   const navigate = useNavigate();
   const { slug = "", section: sectionParam } = useParams();
   const [searchParams] = useSearchParams();
+  const [showNewProject, setShowNewProject] = useState(false);
   const section = (sectionParam as WorkspaceSection | undefined) ?? "rules";
 
   const project = useMemo(
@@ -170,47 +291,83 @@ function WorkspaceFrame({
     void navigate(`/projects/${nextSlug}/${nextSection}`);
   }
 
+  const projectSelect = (
+    <select
+      className="topbar-project-select"
+      value={project.slug}
+      aria-label="Selected project"
+      onChange={(e) => go(e.target.value, section)}
+    >
+      {projects.map((p) => (
+        <option key={p.slug} value={p.slug}>
+          {p.displayName}
+        </option>
+      ))}
+    </select>
+  );
+
+  const sectionTabs = (
+    <nav className="section-tabs" aria-label="Project sections">
+      {WORKSPACE_SECTIONS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          className={`tab ${section === id ? "active" : ""}`}
+          aria-current={section === id ? "page" : undefined}
+          onClick={() => go(project.slug, id)}
+        >
+          {sectionLabel(id)}
+        </button>
+      ))}
+    </nav>
+  );
+
+  const rightControls = (
+    <>
+      {dirty && <span className="dirty-pill">Unsaved</span>}
+      {canCreateProject && (
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() => setShowNewProject((v) => !v)}
+        >
+          {showNewProject ? "Close" : "+ New project"}
+        </button>
+      )}
+    </>
+  );
+
+  const hasTopbarSlots = Boolean(
+    topbarSlots?.brand && topbarSlots?.center && topbarSlots?.right,
+  );
+
   return (
     <div className="workspace">
-      <div className="workspace-chrome">
-        <div className="workspace-identity">
-          <label className="project-switcher">
-            <span className="mono-label">Project</span>
-            <select
-              value={project.slug}
-              aria-label="Selected project"
-              onChange={(e) => go(e.target.value, section)}
-            >
-              {projects.map((p) => (
-                <option key={p.slug} value={p.slug}>
-                  {p.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="workspace-meta">
-            <span className={`env-pill ${envLive ? "live" : "mock"}`}>
-              {envLive ? "Live" : "Mock"}
-            </span>
-            <span className="mono small muted">{project.applicationId}</span>
-            {dirty && <span className="dirty-pill">Unsaved rules</span>}
-          </div>
-        </div>
+      {topbarSlots?.brand ? createPortal(projectSelect, topbarSlots.brand) : null}
+      {topbarSlots?.center ? createPortal(sectionTabs, topbarSlots.center) : null}
+      {topbarSlots?.right ? createPortal(rightControls, topbarSlots.right) : null}
 
-        <nav className="section-tabs" aria-label="Project sections">
-          {WORKSPACE_SECTIONS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              className={`tab ${section === id ? "active" : ""}`}
-              aria-current={section === id ? "page" : undefined}
-              onClick={() => go(project.slug, id)}
-            >
-              {sectionLabel(id)}
-            </button>
-          ))}
-        </nav>
-      </div>
+      {!hasTopbarSlots && (
+        <div className="workspace-chrome workspace-chrome-compact">
+          <div className="workspace-meta">
+            {projectSelect}
+            {rightControls}
+          </div>
+          {sectionTabs}
+        </div>
+      )}
+
+      {showNewProject && (
+        <NewProjectForm
+          onCreated={(created) => {
+            onProjectCreated(created);
+            setShowNewProject(false);
+            onDirtyChange(false);
+            void navigate(`/projects/${created.slug}/rules`);
+          }}
+          onCancel={() => setShowNewProject(false)}
+        />
+      )}
 
       <div className="workspace-body">
         {section === "rules" && (
