@@ -1,3 +1,7 @@
+import {
+  AmountConversionError,
+  decimalToAtomicString as sharedDecimalToAtomic,
+} from "@swaraj/schemas";
 import type {
   AgentMandateView,
   MandatePredicate,
@@ -356,6 +360,7 @@ export function inferAssetUnit(rule: MandateRule): AssetUnit | null {
 /**
  * Exact conversion from a human decimal string (e.g. "7.5") to an atomic
  * unsigned integer string (e.g. "7500000" for 6 decimals).
+ * Uses the shared @swaraj/schemas helper so API and workspace stay aligned.
  */
 export function decimalToAtomicString(
   input: string,
@@ -365,19 +370,19 @@ export function decimalToAtomicString(
   if (cleaned.length === 0) {
     return { ok: false, error: "Amount is required." };
   }
-  if (!/^\d+(?:\.\d+)?$/.test(cleaned)) {
-    return { ok: false, error: "Enter a non-negative decimal number (digits and optional decimal point)." };
+  try {
+    return { ok: true, atomic: sharedDecimalToAtomic(cleaned, decimals) };
+  } catch (error) {
+    if (error instanceof AmountConversionError) {
+      return {
+        ok: false,
+        error: error.code === "too_many_decimals"
+          ? `At most ${decimals} decimal places are supported for this asset.`
+          : "Enter a non-negative decimal number (digits and optional decimal point).",
+      };
+    }
+    throw error;
   }
-  const [wholePart = "0", fracPart = ""] = cleaned.split(".");
-  if (fracPart.length > decimals) {
-    return {
-      ok: false,
-      error: `At most ${decimals} decimal places are supported for this asset.`,
-    };
-  }
-  const paddedFrac = fracPart.padEnd(decimals, "0");
-  const combined = `${wholePart}${paddedFrac}`.replace(/^0+(?=\d)/, "");
-  return { ok: true, atomic: combined === "" ? "0" : combined };
 }
 
 /**

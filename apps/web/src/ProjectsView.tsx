@@ -22,6 +22,7 @@ import {
   useMandateDraft,
   type MandateProjectRef,
 } from "./rules/useMandateDraft.js";
+import { DraftFromInstructions } from "./asura/DraftFromInstructions.js";
 import "./rules/rules-editor.css";
 
 export type RulesPanelProps = {
@@ -374,6 +375,20 @@ export function RulesPanel({
 
               {state.mode === "rules" && state.lastValidMandate ? (
                 <>
+                  <DraftFromInstructions
+                    slug={project.slug}
+                    expectedDraftRevision={state.workspace?.draft?.revision ?? null}
+                    canWrite={canWrite}
+                    disabled={state.busyAction !== null || state.conflict !== null}
+                    onConflict={() => {
+                      setStatusNotice("The draft changed. Reloading the latest version.");
+                      void reload();
+                    }}
+                    onAccept={(next) => {
+                      updateVisual(next);
+                      setStatusNotice("Asura draft accepted into the editor. Save, then review publish.");
+                    }}
+                  />
                   <MandateHeaderEditor
                     slug={project.slug}
                     mandate={state.lastValidMandate}
