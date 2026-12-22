@@ -101,6 +101,7 @@ import {
 import { createDashboardAccess, type DashboardMode } from "./dashboard/access.js";
 import { activeMandate, createMandateStore, mandateHash, publishMandate, RevisionConflict } from "./dashboard/mandate-store.js";
 import { registerMandateRoutes, validatedMandate } from "./dashboard/mandates.js";
+import { registerAsuraRoutes, type AsuraExtractor } from "./dashboard/asura.js";
 
 export type ActivityItem = {
   id: string;
@@ -142,6 +143,11 @@ export type BuildAppOptions = {
   approverToken?: string;
   /** The integration that executes permitted actions. Defaults to NEAR. */
   settler?: ActionSettler<UnifiedAction>;
+  /** Server-side OpenAI key for Asura. Defaults to OPENAI_API_KEY. */
+  openaiApiKey?: string;
+  openaiModel?: string;
+  /** Test seam: skip the live OpenAI call. */
+  asuraExtract?: AsuraExtractor;
 };
 
 type StoredPolicy = {
@@ -361,6 +367,11 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
     const route = request.routeOptions.url;
     const routeKey = `${request.method} ${route}`;
     if (route?.startsWith("/v1/dashboard/") || request.url.startsWith("/v1/dashboard/")) {
+      reply.header("cache-control", "no-store");
+      return;
+    }
+    // Asura is dashboard-only: skip the agent-token gate and let the route require an owner session.
+    if (route === "/v1/projects/:slug/asura/draft") {
       reply.header("cache-control", "no-store");
       return;
     }
@@ -1890,6 +1901,17 @@ export async function buildApp(token: string, options: BuildAppOptions = {}) {
   const examplesRoot = options.examplesRoot ?? resolveExamplesRoot();
   dashboardAccess.register(app);
   registerMandateRoutes(app, { access: dashboardAccess, mode: dashboardMode, examplesRoot, store: mandateStore });
+  const openaiApiKey = options.openaiApiKey ?? process.env.OPENAI_API_KEY;
+  const openaiModel = options.openaiModel ?? process.env.OPENAI_MODEL;
+  registerAsuraRoutes(app, {
+    access: dashboardAccess,
+    mode: dashboardMode,
+    examplesRoot,
+    store: mandateStore,
+    ...(openaiApiKey ? { openaiApiKey } : {}),
+    ...(openaiModel ? { openaiModel } : {}),
+    ...(options.asuraExtract ? { extract: options.asuraExtract } : {}),
+  });
 
   app.get("/v1/projects", async (request, reply) => {
     try {

@@ -291,6 +291,44 @@ export const restoreMandateRevision = (slug: string, hash: string, expectedActiv
     method: "POST", body: JSON.stringify({ expectedActiveHash }),
   });
 
+export type AsuraProposal = {
+  kind: "proposal";
+  status: "valid" | "invalid";
+  extraction: {
+    type: "per_payment_cap";
+    currency: string;
+    amount: string;
+    scope: "PAYMENT" | "REFUND" | "PAYMENT_AND_REFUND";
+  };
+  interpretation?: string;
+  mandate?: AgentMandateView;
+  changedRuleIds: { added: string[]; changed: string[]; removed: string[] };
+  lintIssues: { code: string; message: string; ruleId?: string }[];
+  issues: { path: string; message: string }[];
+  collisionNotes: string[];
+  samples: unknown[];
+  expectedDraftRevision: string | null;
+};
+
+export type AsuraDraftResponse =
+  | AsuraProposal
+  | { kind: "clarification"; question: string }
+  | { kind: "unsupported"; reason: string }
+  | {
+      kind: "ambiguous";
+      message: string;
+      candidates: string[];
+      extraction: AsuraProposal["extraction"];
+      interpretation: string;
+      expectedDraftRevision: string | null;
+    };
+
+export const requestAsuraDraft = (slug: string, instruction: string, expectedDraftRevision: string | null) =>
+  api<AsuraDraftResponse>(`/v1/dashboard/projects/${encodeURIComponent(slug)}/asura/draft`, {
+    method: "POST",
+    body: JSON.stringify({ instruction, expectedDraftRevision }),
+  });
+
 /** Person 3 — dashboard operations (activity + approvals). */
 export type DashboardProject = {
   slug: string;
