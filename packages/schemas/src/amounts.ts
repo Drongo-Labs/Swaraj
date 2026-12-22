@@ -56,3 +56,23 @@ export function decimalToAtomicForCurrency(amount: string, currency: string): st
   }
   return decimalToAtomicString(amount, decimals);
 }
+
+/**
+ * Convert an atomic integer string to a human decimal string using exact
+ * string math. `"7500000"` on a 6-decimal asset becomes `"7.5"`.
+ * Trailing zeros in the fraction are trimmed; a non-numeric input is returned
+ * unchanged so callers can surface raw values without a second guard.
+ */
+export function atomicToDecimalString(atomic: string, decimals: number): string {
+  if (!/^\d+$/.test(atomic)) return atomic;
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 24) {
+    throw new AmountConversionError("invalid_decimal", "decimals must be an integer from 0 to 24");
+  }
+  const normalized = atomic.replace(/^0+(?=\d)/, "");
+  if (decimals === 0) return normalized;
+  const padded = normalized.padStart(decimals + 1, "0");
+  const splitAt = padded.length - decimals;
+  const whole = padded.slice(0, splitAt);
+  const fraction = padded.slice(splitAt).replace(/0+$/, "");
+  return fraction.length > 0 ? `${whole}.${fraction}` : whole;
+}

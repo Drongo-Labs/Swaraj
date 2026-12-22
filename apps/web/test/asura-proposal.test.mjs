@@ -32,3 +32,14 @@ test("interpretation names currency, scope, and amount", () => {
   );
   assert.match(interpret, /export function interpretCap/);
 });
+
+test("proposal panel renders the behavior preview with its disclosure", () => {
+  assert.match(panel, /Behavior preview/);
+  assert.match(panel, /BehaviorPreview/);
+  assert.match(panel, /asura-samples-table/);
+  assert.match(panel, /no active baseline/);
+  assert.match(panel, /Decisions change for/);
+  // The preview must state exactly what the simulation does not cover.
+  assert.match(panel, /mandate rule evaluation only/);
+  assert.match(panel, /not signatures, provenance, budget ledger, or gateway clock checks/);
+});

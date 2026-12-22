@@ -1668,6 +1668,74 @@ button.ghost {
   white-space: pre-wrap;
 }
 
+.asura-samples {
+  margin: 0.9rem 0;
+}
+
+.asura-samples-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.asura-samples-table th,
+.asura-samples-table td {
+  text-align: left;
+  padding: 0.35rem 0.55rem;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+
+.asura-samples-table th {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+}
+
+.asura-samples .hint {
+  margin: 0.45rem 0 0;
+}
+
+.sample-rules {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  opacity: 0.75;
+}
+
+.decision-allow {
+  color: #4ade80;
+}
+
+:root[data-theme="light"] .decision-allow {
+  color: #15803d;
+}
+
+.decision-block {
+  color: #f87171;
+}
+
+:root[data-theme="light"] .decision-block {
+  color: #b91c1c;
+}
+
+.decision-needs_approval,
+.decision-invalid {
+  color: #fbbf24;
+}
+
+:root[data-theme="light"] .decision-needs_approval,
+:root[data-theme="light"] .decision-invalid {
+  color: #b45309;
+}
+
+.publish-warnings-note {
+  margin: 0.45rem 0 0;
+  font-size: 0.8rem;
+}
+
 @media (max-width: 860px) {
   .workspace-chrome {
     flex-direction: column;

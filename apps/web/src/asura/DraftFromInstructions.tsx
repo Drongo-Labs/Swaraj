@@ -4,6 +4,7 @@ import {
   requestAsuraDraft,
   type AgentMandateView,
   type AsuraDraftResponse,
+  type AsuraPreviewSample,
   type AsuraProposal,
 } from "../api.js";
 import { composeClarification, interpretCap } from "./interpret.js";
@@ -194,6 +195,7 @@ function ProposalReview({
           {proposal.collisionNotes.map((note) => <li key={note}>{note}</li>)}
         </ul>
       )}
+      <BehaviorPreview samples={proposal.samples} />
       {(proposal.lintIssues.length > 0 || proposal.issues.length > 0) && (
         <ul className="publish-warnings">
           {proposal.issues.map((issue) => <li key={`${issue.path}-${issue.message}`}>{issue.path}: {issue.message}</li>)}
@@ -214,6 +216,54 @@ function ProposalReview({
         </button>
         <button type="button" className="btn-ghost" disabled={busy} onClick={onDiscard}>Discard</button>
       </div>
+    </div>
+  );
+}
+
+function BehaviorPreview({ samples }: { samples: AsuraPreviewSample[] }) {
+  if (samples.length === 0) return null;
+  const noBaseline = samples.every((sample) => sample.active === null);
+  const changed = samples.filter((sample) => sample.active !== null && sample.changed);
+  return (
+    <div className="asura-samples">
+      <p className="section-label mono-label">Behavior preview</p>
+      <table className="asura-samples-table">
+        <thead>
+          <tr>
+            <th>Sample</th><th>Action</th><th>Amount</th>
+            <th>Draft decision</th><th>Active decision</th>
+          </tr>
+        </thead>
+        <tbody>
+          {samples.map((sample) => (
+            <tr key={`${sample.action}-${sample.currency}-${sample.label}`}>
+              <td>{sample.label}</td>
+              <td>{sample.action}</td>
+              <td>{sample.amount} {sample.currency}</td>
+              <td>
+                <strong className={`decision-${sample.draft.decision.toLowerCase()}`}>{sample.draft.decision}</strong>
+                {sample.draft.matchedRuleIds.length > 0 && (
+                  <span className="sample-rules"> — {sample.draft.matchedRuleIds.join(", ")}</span>
+                )}
+              </td>
+              <td>
+                {sample.active
+                  ? <strong className={`decision-${sample.active.decision.toLowerCase()}`}>{sample.active.decision}</strong>
+                  : <span className="hint">no active baseline</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {noBaseline && <p className="hint">No active mandate yet — draft decisions are shown without a baseline.</p>}
+      {changed.length > 0 && (
+        <p className="publish-warnings-note">
+          Decisions change for: {changed.map((sample) => `${sample.action} ${sample.label}`).join("; ")}.
+        </p>
+      )}
+      <p className="hint">
+        Preview covers mandate rule evaluation only — not signatures, provenance, budget ledger, or gateway clock checks.
+      </p>
     </div>
   );
 }
