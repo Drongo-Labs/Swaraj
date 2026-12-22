@@ -182,3 +182,151 @@ test("agent bearer tokens cannot reach Asura even when dashboard mode is disable
     expectedDraftRevision: null,
   })).statusCode, 401);
 });
+
+test("Asura proposal carries boundary behavior samples and an unrelated-currency replay", async (t) => {
+  const data = await fixture(t);
+  const app = await buildApp(agentToken, {
+    pipelineMode: "mock",
+    dashboardMode: "local",
+    databaseUrl: "",
+    examplesRoot: data.examplesRoot,
+    asuraExtract: usdExtract,
+  });
+  t.after(() => app.close());
+  const request = fetchFrom(app, { host: "127.0.0.1:5173", origin: localOrigin });
+  const workspace = (await request("GET", mandateUrl)).json();
+  const revision = workspace.draft.revision;
+
+  const drafted = await request("POST", draftUrl, {
+    instruction: "Cap USD payments at $50 per payment",
+    expectedDraftRevision: revision,
+  });
+  assert.equal(drafted.statusCode, 200, drafted.body);
+  const proposal = drafted.json();
+  assert.equal(proposal.kind, "proposal");
+  assert.equal(proposal.samples.length, 4);
+
+  const byLabel = Object.fromEntries(proposal.samples.map((sample) => [sample.label, sample]));
+
+  // Boundary behavior: below and at the cap allow, above blocks via the new forbid.
+  assert.equal(byLabel["below cap"].amount, "49.99");
+  assert.equal(byLabel["below cap"].draft.decision, "ALLOW");
+  assert.equal(byLabel["at cap"].amount, "50");
+  assert.equal(byLabel["at cap"].draft.decision, "ALLOW");
+  assert.equal(byLabel["above cap"].amount, "50.01");
+  assert.equal(byLabel["above cap"].draft.decision, "BLOCK");
+  assert.equal(byLabel["above cap"].draft.reason, "FORBID_MATCH");
+  assert.deepEqual(byLabel["above cap"].draft.matchedRuleIds, ["forbid_payment_over_cap"]);
+
+  // No active mandate was registered, so every sample reports no baseline.
+  for (const sample of proposal.samples) {
+    assert.equal(sample.active, null);
+    assert.equal(sample.changed, true);
+  }
+
+  // The mandate file is untouched by drafting.
+  assert.deepEqual(JSON.parse(await readFile(data.mandatePath)), mandate);
+});
+
+test("raising the Zunno wager cap 5 -> 10 shows the changed boundary and an unchanged replay", async (t) => {
+  const examplesRoot = await mkdtemp(join(tmpdir(), "swaraj-asura-zunno-"));
+  t.after(() => rm(examplesRoot, { recursive: true, force: true }));
+  const zunnoMandate = {
+    mandateId: "zunno",
+    version: 1,
+    agent: "*",
+    defaultEffect: "DENY",
+    validFrom: 0,
+    validUntil: 4_102_444_800_000,
+    rules: [
+      {
+        ruleId: "forbid_wager_over_cap",
+        action: "PAYMENT",
+        effect: "FORBID",
+        predicates: [
+          { field: "context.currency", operator: "EQ", value: "USDC" },
+          { field: "context.amount", operator: "GT", value: "5000000" },
+        ],
+      },
+      {
+        ruleId: "permit_wager_near_in_cap",
+        action: "PAYMENT",
+        effect: "PERMIT",
+        predicates: [
+          { field: "context.currency", operator: "EQ", value: "USDC" },
+          { field: "context.amount", operator: "LTE", value: "5000000" },
+        ],
+      },
+    ],
+  };
+  const applicationId = `test_${randomUUID()}`;
+  await writeFile(join(examplesRoot, "projects.json"), JSON.stringify({
+    projects: [{ slug: "zunno", displayName: "Zunno", applicationId, mandatePath: "zunno.json" }],
+  }));
+  await writeFile(join(examplesRoot, "zunno.json"), JSON.stringify(zunnoMandate));
+
+  const extractTen = async () => ({
+    kind: "edit",
+    edit: { type: "per_payment_cap", currency: "USDC", amount: "10", scope: "PAYMENT" },
+  });
+  const app = await buildApp(agentToken, {
+    pipelineMode: "mock",
+    dashboardMode: "local",
+    databaseUrl: "",
+    examplesRoot,
+    asuraExtract: extractTen,
+  });
+  t.after(() => app.close());
+  const request = fetchFrom(app, { host: "127.0.0.1:5173", origin: localOrigin });
+  const workspace = (await request("GET", mandateUrl)).json();
+  const revision = workspace.draft.revision;
+
+  // Publish the 5-cap mandate first so the preview has an active baseline.
+  const publish = await request("POST", `${mandateUrl}/publish`, {
+    draftRevision: revision,
+    expectedActiveHash: null,
+  });
+  assert.equal(publish.statusCode, 200, publish.body);
+  assert.equal(publish.json().active.source, "REGISTERED");
+
+  const drafted = await request("POST", draftUrl, {
+    instruction: "Raise the USDC wager cap to 10 per payment",
+    expectedDraftRevision: revision,
+  });
+  assert.equal(drafted.statusCode, 200, drafted.body);
+  const proposal = drafted.json();
+  assert.equal(proposal.kind, "proposal");
+
+  // The existing cap rule was updated in place, not duplicated.
+  assert.deepEqual(proposal.changedRuleIds, { added: [], changed: ["forbid_wager_over_cap"], removed: [] });
+
+  const byLabel = Object.fromEntries(proposal.samples.map((sample) => [sample.label, sample]));
+  // Raising only the forbid leaves the permit at <= 5, so 9.99 and 10 stay
+  // blocked under the draft — via DEFAULT_DENY, not the cap. The preview makes
+  // that visible instead of silently allowing the raise.
+  assert.equal(byLabel["below cap"].amount, "9.99");
+  assert.equal(byLabel["below cap"].draft.decision, "BLOCK");
+  assert.equal(byLabel["below cap"].draft.reason, "DEFAULT_DENY");
+  assert.equal(byLabel["below cap"].active.decision, "BLOCK");
+  assert.equal(byLabel["below cap"].active.reason, "FORBID_MATCH");
+  assert.equal(byLabel["below cap"].changed, true);
+
+  assert.equal(byLabel["at cap"].amount, "10");
+  assert.equal(byLabel["at cap"].draft.decision, "BLOCK");
+  assert.equal(byLabel["at cap"].draft.reason, "DEFAULT_DENY");
+
+  // Above the new cap, old and new agree.
+  assert.equal(byLabel["above cap"].amount, "10.01");
+  assert.equal(byLabel["above cap"].draft.decision, "BLOCK");
+  assert.equal(byLabel["above cap"].draft.reason, "FORBID_MATCH");
+  assert.equal(byLabel["above cap"].active.reason, "FORBID_MATCH");
+  assert.equal(byLabel["above cap"].changed, false);
+
+  // The unrelated-currency replay keeps the old decision under the draft.
+  assert.equal(byLabel["unrelated currency"].currency, "EUR");
+  assert.equal(byLabel["unrelated currency"].changed, false);
+
+  // Accepting the proposal still requires the existing draft and publish flow:
+  // drafting alone never writes the file.
+  assert.deepEqual(JSON.parse(await readFile(join(examplesRoot, "zunno.json"))), zunnoMandate);
+});
