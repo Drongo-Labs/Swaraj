@@ -126,6 +126,19 @@ export function unrelatedCurrency(currency: string): string | null {
   return null;
 }
 
+/**
+ * Exact conversion for the display column, padded so the at-cap boundary is
+ * unambiguous: `50` renders as `50.00` on a 6-decimal asset, while `0.000001`
+ * keeps its exact digits. `rawAmount` always carries the untouched atomic value.
+ */
+export function formatBoundaryAmount(atomic: string, decimals: number): string {
+  const decimal = atomicToDecimalString(atomic, decimals);
+  if (decimals < 2) return decimal;
+  const [whole, fraction = ""] = decimal.split(".");
+  if (fraction.length >= 2) return decimal;
+  return `${whole}.${fraction.padEnd(2, "0")}`;
+}
+
 function sampleOf(input: {
   label: string;
   action: "PAYMENT" | "REFUND";
@@ -155,7 +168,7 @@ function sampleOf(input: {
     label: input.label,
     action: input.action,
     currency: input.currency,
-    amount: atomicToDecimalString(input.atomicAmount, input.decimals),
+    amount: formatBoundaryAmount(input.atomicAmount, input.decimals),
     rawAmount: input.atomicAmount,
     draft,
     active,

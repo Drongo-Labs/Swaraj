@@ -374,4 +374,61 @@ describe("Phase 2: Mandate draft model & project-scoped controller", () => {
       { path: "rules.0.predicates.0.value", message: "Must be positive" },
     ]);
   });
+
+  it("acceptProposal saves an Asura proposal with the proposal's own revision and fails closed on 409", async () => {
+    const storage = createMemoryStorage();
+    const proposalMandate = structuredClone(zunnoMandate);
+    proposalMandate.version = 42;
+
+    let savedWith = null;
+    let acceptCount = 0;
+    const transport = {
+      async loadWorkspace() {
+        // After the conflict, the server state shows a newer draft revision.
+        return makeWorkspace(
+          acceptCount === 0
+            ? {}
+            : { draft: { mandate: structuredClone(zunnoMandate), revision: "rev-moved" } },
+        );
+      },
+      async saveDraft(_slug, mandate, expectedRev) {
+        acceptCount++;
+        savedWith = { mandate, expectedRev };
+        if (expectedRev === "rev-stale") {
+          throw makeHttpError(409, { error: "revision_conflict" });
+        }
+        return makeWorkspace({
+          draft: { mandate, revision: "rev-accepted" },
+          draftMatchesActive: false,
+        });
+      },
+      async publishDraft() {
+        throw new Error("unused");
+      },
+    };
+
+    const ctrl = createMandateController(transport, { storage });
+    await ctrl.load("zunno");
+
+    // 1. Accepting a fresh proposal saves through the draft path with the
+    //    proposal's revision — not the workspace's current revision.
+    const ok = await ctrl.acceptProposal(proposalMandate, "rev-1");
+    assert.equal(ok, true);
+    assert.deepEqual(savedWith, { mandate: proposalMandate, expectedRev: "rev-1" });
+    assert.equal(ctrl.getState().workspace.draft.revision, "rev-accepted");
+    assert.equal(ctrl.getState().conflict, null);
+    assert.equal(isDraftDirty(ctrl.getState()), false, "the accepted proposal is the saved draft");
+
+    // 2. A stale proposal revision gets 409: the workspace reloads, the
+    //    conflict is raised, and the stale proposal is not saved.
+    const stale = await ctrl.acceptProposal(proposalMandate, "rev-stale");
+    assert.equal(stale, false);
+    assert.equal(savedWith.expectedRev, "rev-stale");
+    assert.ok(ctrl.getState().conflict, "conflict raised for the owner to resolve");
+    assert.equal(
+      ctrl.getState().workspace.draft.revision,
+      "rev-moved",
+      "the newer server draft is loaded, not overwritten",
+    );
+  });
 });

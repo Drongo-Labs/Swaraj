@@ -1614,7 +1614,7 @@ button.ghost {
 }
 
 .asura-panel {
-  margin: 1.1rem 0 0;
+  margin: 1.1rem 0 2rem;
   padding: 1rem 1.05rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -1672,8 +1672,16 @@ button.ghost {
   margin: 0.9rem 0;
 }
 
+/* Keep every column readable on narrow screens and leave the sticky save bar room. */
+.asura-samples-scroll {
+  overflow-x: auto;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.25rem;
+}
+
 .asura-samples-table {
   width: 100%;
+  min-width: 40rem;
   border-collapse: collapse;
   margin-top: 0.4rem;
   font-size: 0.85rem;
@@ -1693,6 +1701,18 @@ button.ghost {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   opacity: 0.72;
+}
+
+.sample-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.sample-reason {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  opacity: 0.8;
 }
 
 .asura-samples .hint {

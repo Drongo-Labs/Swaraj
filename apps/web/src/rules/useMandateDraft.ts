@@ -94,6 +94,7 @@ export function useMandateDraft({
     discardRecovered: controller.discardRecovered,
     startWithStarter: () => controller.startWithStarter(project),
     save: controller.save,
+    acceptProposal: controller.acceptProposal,
     publish: controller.publish,
     acceptServerAfterConflict: controller.acceptServerAfterConflict,
     dismissConflictKeepEdits: controller.dismissConflictKeepEdits,

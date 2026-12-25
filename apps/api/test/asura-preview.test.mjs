@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   boundaryAtomicAmounts,
   buildPreviewSamples,
+  formatBoundaryAmount,
   unrelatedCurrency,
 } from "../dist/dashboard/asura-preview.js";
 
@@ -64,6 +65,15 @@ test("unrelatedCurrency picks a different known currency", () => {
   assert.notEqual(unrelatedCurrency("EUR"), "EUR");
 });
 
+test("formatBoundaryAmount pads the boundary form so the at-cap value is unambiguous", () => {
+  assert.equal(formatBoundaryAmount("50000000", 6), "50.00");
+  assert.equal(formatBoundaryAmount("49990000", 6), "49.99");
+  assert.equal(formatBoundaryAmount("50010000", 6), "50.01");
+  assert.equal(formatBoundaryAmount("1", 6), "0.000001");
+  assert.equal(formatBoundaryAmount("5000", 2), "50.00");
+  assert.equal(formatBoundaryAmount("123", 0), "123");
+});
+
 test("preview shows the cap boundary: below and at allow, above blocks via the forbid rule", () => {
   const draft = draftWithCap();
   const samples = buildPreviewSamples({ draftMandate: draft, activeMandate: baseMandate, edit: capEdit, nowMs });
@@ -75,7 +85,7 @@ test("preview shows the cap boundary: below and at allow, above blocks via the f
   assert.equal(byLabel["below cap"].draft.decision, "ALLOW");
   assert.equal(byLabel["below cap"].changed, false, "below-cap payments were already allowed");
 
-  assert.equal(byLabel["at cap"].amount, "50");
+  assert.equal(byLabel["at cap"].amount, "50.00");
   assert.equal(byLabel["at cap"].draft.decision, "ALLOW", "GT semantics: the cap itself is allowed");
   assert.equal(byLabel["at cap"].changed, false);
 

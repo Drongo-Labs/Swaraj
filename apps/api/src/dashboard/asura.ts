@@ -182,10 +182,14 @@ async function draftProposal(ctx: {
 
   // Phase 2: boundary samples and unrelated-currency replay, evaluated with the
   // shared rule engine. Only a schema-valid draft is previewable.
+  // Baseline: the registered/derived active mandate when one exists; in local
+  // mode the project file is what the embedded gateway enforces, so the
+  // pre-edit mandate is the baseline the proposal is actually changing.
+  const baseline = active?.mandate ?? (ctx.local ? (current ?? null) : null);
   const samples: PreviewSample[] = applied.status === "valid"
     ? buildPreviewSamples({
         draftMandate: applied.mandate,
-        activeMandate: active?.mandate ?? null,
+        activeMandate: baseline,
         edit,
         nowMs: Date.now(),
       })
