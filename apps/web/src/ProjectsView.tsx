@@ -57,6 +57,7 @@ export function RulesPanel({
     discardRecovered,
     startWithStarter,
     save,
+    acceptProposal,
     publish,
     acceptServerAfterConflict,
     dismissConflictKeepEdits,
@@ -384,9 +385,14 @@ export function RulesPanel({
                       setStatusNotice("The draft changed. Reloading the latest version.");
                       void reload();
                     }}
-                    onAccept={(next) => {
-                      updateVisual(next);
-                      setStatusNotice("Asura draft accepted into the editor. Save, then review publish.");
+                    onAccept={async (next, proposalRevision) => {
+                      const ok = await acceptProposal(next, proposalRevision);
+                      if (ok) {
+                        setStatusNotice("Asura proposal saved into the draft. Review, then publish.");
+                      }
+                      // On failure the controller reloads and raises the
+                      // conflict; the panel drops the stale proposal either way.
+                      return ok;
                     }}
                   />
                   <MandateHeaderEditor

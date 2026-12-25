@@ -4,6 +4,7 @@ import type { AgentMandateJson } from "@swaraj/schemas";
 import { getProject, ProjectSlugSchema, type ProjectRecord } from "../projects.js";
 import type { DashboardAccess, DashboardMode } from "./access.js";
 import { applyPerPaymentCap, type PerPaymentCapEdit } from "./asura-apply.js";
+import { buildPreviewSamples, type PreviewSample } from "./asura-preview.js";
 import {
   ASURA_SYSTEM_PROMPT,
   EXTRACTION_JSON_SCHEMA,
@@ -179,6 +180,21 @@ async function draftProposal(ctx: {
     return { kind: "unsupported" as const, reason: applied.reason };
   }
 
+  // Phase 2: boundary samples and unrelated-currency replay, evaluated with the
+  // shared rule engine. Only a schema-valid draft is previewable.
+  // Baseline: the registered/derived active mandate when one exists; in local
+  // mode the project file is what the embedded gateway enforces, so the
+  // pre-edit mandate is the baseline the proposal is actually changing.
+  const baseline = active?.mandate ?? (ctx.local ? (current ?? null) : null);
+  const samples: PreviewSample[] = applied.status === "valid"
+    ? buildPreviewSamples({
+        draftMandate: applied.mandate,
+        activeMandate: baseline,
+        edit,
+        nowMs: Date.now(),
+      })
+    : [];
+
   return {
     kind: "proposal" as const,
     status: applied.status,
@@ -189,7 +205,7 @@ async function draftProposal(ctx: {
     lintIssues: applied.lintIssues,
     issues: applied.issues,
     collisionNotes: applied.collisionNotes,
-    samples: [],
+    samples,
     expectedDraftRevision: draft?.revision ?? null,
   };
 }

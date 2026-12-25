@@ -269,6 +269,53 @@ export function createMandateController(
     }
   };
 
+  /**
+   * Accept an Asura proposal: save it through the existing draft path using the
+   * revision the proposal was generated against — never the workspace's current
+   * revision — so a stale proposal cannot overwrite a newer draft. On 409 the
+   * controller reloads the latest workspace state and raises the conflict flow;
+   * the caller must drop the proposal either way.
+   */
+  const acceptProposal = async (
+    wire: AgentMandateView,
+    proposalRevision: string | null,
+  ): Promise<boolean> => {
+    const slug = state.slug;
+    if (!slug || state.busyAction !== null) return false;
+
+    const reqGen = generation;
+    emit({ ...state, busyAction: "save", errorMessage: null, apiIssues: [] });
+
+    try {
+      const updated = await transport.saveDraft(slug, wire, proposalRevision);
+      if (reqGen !== generation || state.slug !== slug) return false;
+      clearLocalDraft(slug, storage);
+      const next = applyWorkspaceLoaded({ ...state, conflict: null }, updated, null);
+      emit(next);
+      return true;
+    } catch (err) {
+      if (reqGen !== generation || state.slug !== slug) return false;
+      const classified = classifyApiError(err);
+      if (classified.isConflict) {
+        await handleConflict(
+          "save",
+          slug,
+          reqGen,
+          "The draft changed while the proposal was open. Draft again from the latest version.",
+        );
+        return false;
+      }
+      emit({
+        ...state,
+        status: classified.status === "offline" ? "offline" : state.status,
+        busyAction: null,
+        errorMessage: classified.message,
+        apiIssues: classified.issues,
+      });
+      return false;
+    }
+  };
+
   const publish = async (): Promise<boolean> => {
     const slug = state.slug;
     if (!slug || state.busyAction !== null) return false;
@@ -358,6 +405,7 @@ export function createMandateController(
     discardRecovered,
     startWithStarter,
     save,
+    acceptProposal,
     publish,
     acceptServerAfterConflict,
     dismissConflictKeepEdits,

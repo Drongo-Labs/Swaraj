@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ApiError,
   requestAsuraDraft,
   type AgentMandateView,
   type AsuraDraftResponse,
+  type AsuraPreviewSample,
   type AsuraProposal,
 } from "../api.js";
 import { composeClarification, interpretCap } from "./interpret.js";
@@ -13,7 +14,8 @@ type Props = {
   expectedDraftRevision: string | null;
   canWrite: boolean;
   disabled: boolean;
-  onAccept: (mandate: AgentMandateView) => void;
+  /** Accept saves the proposal through the draft path with the proposal's own revision. */
+  onAccept: (mandate: AgentMandateView, proposalRevision: string | null) => Promise<boolean>;
   onConflict: () => void;
 };
 
@@ -26,6 +28,19 @@ export function DraftFromInstructions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AsuraDraftResponse | null>(null);
+  const revisionRef = useRef(expectedDraftRevision);
+
+  // A proposal is only valid against the revision it was drafted from. When the
+  // draft revision moves (reload, conflict recovery, accept), drop the proposal
+  // and make the owner draft again.
+  useEffect(() => {
+    if (revisionRef.current !== expectedDraftRevision) {
+      revisionRef.current = expectedDraftRevision;
+      setResult(null);
+      setAnswer("");
+      setError(null);
+    }
+  }, [expectedDraftRevision]);
 
   if (!canWrite) return null;
 
@@ -150,7 +165,18 @@ export function DraftFromInstructions({
             <ProposalReview
               proposal={proposal}
               busy={busy || disabled}
-              onAccept={onAccept}
+              onAccept={async (mandate, proposalRevision) => {
+                setBusy(true);
+                try {
+                  await onAccept(mandate, proposalRevision);
+                } finally {
+                  setBusy(false);
+                }
+                // Drop the proposal either way: it was consumed by the accept,
+                // or the draft moved and a stale proposal must not survive.
+                resetProposal();
+                setInstruction("");
+              }}
               onDiscard={() => {
                 resetProposal();
                 setInstruction("");
@@ -168,7 +194,7 @@ function ProposalReview({
 }: {
   proposal: AsuraProposal;
   busy: boolean;
-  onAccept: (mandate: AgentMandateView) => void;
+  onAccept: (mandate: AgentMandateView, proposalRevision: string | null) => Promise<unknown>;
   onDiscard: () => void;
 }) {
   const interpretation = proposal.interpretation ?? interpretCap(proposal.extraction);
@@ -194,6 +220,7 @@ function ProposalReview({
           {proposal.collisionNotes.map((note) => <li key={note}>{note}</li>)}
         </ul>
       )}
+      <BehaviorPreview samples={proposal.samples} />
       {(proposal.lintIssues.length > 0 || proposal.issues.length > 0) && (
         <ul className="publish-warnings">
           {proposal.issues.map((issue) => <li key={`${issue.path}-${issue.message}`}>{issue.path}: {issue.message}</li>)}
@@ -208,12 +235,64 @@ function ProposalReview({
           type="button"
           className="cta"
           disabled={busy || proposal.status !== "valid" || !proposal.mandate}
-          onClick={() => proposal.mandate && onAccept(proposal.mandate)}
+          onClick={() => proposal.mandate && void onAccept(proposal.mandate, proposal.expectedDraftRevision)}
         >
-          Accept into editor
+          Accept into draft
         </button>
         <button type="button" className="btn-ghost" disabled={busy} onClick={onDiscard}>Discard</button>
       </div>
+    </div>
+  );
+}
+
+function BehaviorPreview({ samples }: { samples: AsuraPreviewSample[] }) {
+  if (samples.length === 0) return null;
+  const noBaseline = samples.every((sample) => sample.active === null);
+  const changed = samples.filter((sample) => sample.active !== null && sample.changed);
+  const decisionCell = (decision: AsuraPreviewSample["draft"]) => (
+    <div className="sample-decision">
+      <strong className={`decision-${decision.decision.toLowerCase()}`}>{decision.decision}</strong>
+      <span className="sample-reason">Reason: {decision.reason}</span>
+      <span className="sample-rules">
+        Matched rules: {decision.matchedRuleIds.length > 0 ? decision.matchedRuleIds.join(", ") : "none"}
+      </span>
+    </div>
+  );
+  return (
+    <div className="asura-samples">
+      <p className="section-label mono-label">Behavior preview</p>
+      <div className="asura-samples-scroll">
+        <table className="asura-samples-table">
+          <thead>
+            <tr>
+              <th>Sample</th><th>Action</th><th>Amount</th>
+              <th>Draft decision</th><th>Active decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            {samples.map((sample) => (
+              <tr key={`${sample.action}-${sample.currency}-${sample.label}`}>
+                <td>{sample.label}</td>
+                <td>{sample.action}</td>
+                <td>{sample.amount} {sample.currency}</td>
+                <td>{decisionCell(sample.draft)}</td>
+                <td>
+                  {sample.active ? decisionCell(sample.active) : <span className="hint">no active baseline</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {noBaseline && <p className="hint">No active mandate yet — draft decisions are shown without a baseline.</p>}
+      {changed.length > 0 && (
+        <p className="publish-warnings-note">
+          Decisions change for: {changed.map((sample) => `${sample.action} ${sample.label}`).join("; ")}.
+        </p>
+      )}
+      <p className="hint">
+        Preview covers mandate rule evaluation only — not signatures, provenance, budget ledger, or gateway clock checks.
+      </p>
     </div>
   );
 }

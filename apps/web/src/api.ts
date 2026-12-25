@@ -291,6 +291,23 @@ export const restoreMandateRevision = (slug: string, hash: string, expectedActiv
     method: "POST", body: JSON.stringify({ expectedActiveHash }),
   });
 
+export type AsuraSampleDecision = {
+  decision: "ALLOW" | "BLOCK" | "NEEDS_APPROVAL" | "INVALID";
+  reason: string;
+  matchedRuleIds: string[];
+};
+
+export type AsuraPreviewSample = {
+  label: string;
+  action: "PAYMENT" | "REFUND";
+  currency: string;
+  amount: string;
+  rawAmount: string;
+  draft: AsuraSampleDecision;
+  active: AsuraSampleDecision | null;
+  changed: boolean;
+};
+
 export type AsuraProposal = {
   kind: "proposal";
   status: "valid" | "invalid";
@@ -306,7 +323,7 @@ export type AsuraProposal = {
   lintIssues: { code: string; message: string; ruleId?: string }[];
   issues: { path: string; message: string }[];
   collisionNotes: string[];
-  samples: unknown[];
+  samples: AsuraPreviewSample[];
   expectedDraftRevision: string | null;
 };
 
